@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -181,6 +181,30 @@ function slugify(string $s): string
     $s = strtolower($s);
     $s = trim((string) preg_replace('/[^a-z0-9]+/', '-', $s), '-');
     return trim(substr($s, 0, 60), '-');
+}
+/** Đường dẫn album theo tên, không trùng sự kiện khác và không đụng tên thư mục của ứng dụng. */
+function unique_slug(string $want, string $code, array $all): string
+{
+    $slug = slugify($want);
+    if (strlen($slug) < 2 || in_array($slug, ['api', 'assets', 'data', 'tram', 'index'], true)) {
+        $slug = ($slug !== '' ? $slug . '-' : 'album-') . substr($code, 0, 4);
+    }
+    $taken = array_column($all, 'slug');
+    for ($base = $slug, $n = 2; in_array($slug, $taken, true); $n++) $slug = $base . '-' . $n;
+    return $slug;
+}
+/** Sự kiện tạo trước khi có đường dẫn theo tên thì được đặt bù. Đường dẫn cũ ?e=<mã> vẫn chạy. Người gọi phải đang giữ khoá. */
+function backfill_slugs(): void
+{
+    $all = events();
+    $changed = false;
+    foreach ($all as $k => $ev) {
+        if (!empty($ev['slug'])) continue;
+        $all[$k]['slug'] = unique_slug((string) $ev['name'], (string) $ev['code'], $all);
+        rebuild_album($all[$k], photos((string) $ev['code']));
+        $changed = true;
+    }
+    if ($changed) wr(DATA . '/events.php', $all);
 }
 function ev_dir(string $code): string
 {
@@ -386,6 +410,7 @@ switch ($a) {
     case 'events':
         need_admin();
         $lk = lock();
+        backfill_slugs();
         // chuyển một lần: hạn lưu mặc định cũ 30 ngày → 7 ngày cho các sự kiện đã tạo
         $c = cfg();
         if (empty($c['mig7'])) {
@@ -437,12 +462,7 @@ switch ($a) {
             } while (isset($all[$code]));
             // đường dẫn album theo tên sự kiện (hoặc theo ô người dùng tự sửa), không trùng sự kiện khác
             $want = trim((string) p('slug'));
-            $slug = slugify($want !== '' ? $want : $name);
-            if (strlen($slug) < 2 || in_array($slug, ['api', 'assets', 'data', 'tram', 'index'], true)) {
-                $slug = ($slug !== '' ? $slug . '-' : 'album-') . substr($code, 0, 4);
-            }
-            $taken = array_column($all, 'slug');
-            for ($base = $slug, $n = 2; in_array($slug, $taken, true); $n++) $slug = $base . '-' . $n;
+            $slug = unique_slug($want !== '' ? $want : $name, $code, $all);
             $all[$code] = ['code' => $code, 'slug' => $slug, 'key' => bin2hex(random_bytes(16)), 'created' => time(),
                 'logo' => 0, 'settings' => default_settings()];
         } elseif (!valid_code($code) || !isset($all[$code])) {
@@ -472,6 +492,11 @@ switch ($a) {
     case 'event':
         $ev = get_event();
         need_event_access($ev);
+        if (empty($ev['slug'])) {
+            $lk = lock();
+            backfill_slugs();
+            $ev = get_event();
+        }
         $ph = photos($ev['code']);
         $pe = public_event($ev, $ph);
         if (is_admin()) $pe['key'] = $ev['key'];
