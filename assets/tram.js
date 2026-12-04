@@ -156,7 +156,7 @@ async function viewEvents() {
       <div class="card ev">
         <div class="info"><h3>${esc(ev.name)}</h3>
           <p class="muted">${fmtDate(ev.date)}, ${ev.expired ? `đã hết hạn lưu, ${num(ev.expiredCount)} ảnh đã được xoá khỏi hosting` : `${num(ev.count)} ảnh, ${fmtMB(ev.bytes)}`}</p>
-          <p class="link" style="margin-top:2px">${esc(albumUrlOf(ev).replace(/^https?:\/\//, ''))}${ev.expires ? `. Ảnh tự xoá ngày ${fmtDay(ev.expires)}` : ''}</p></div>
+          <p class="link" style="margin-top:2px">${esc(albumUrlOf(ev).replace(/^https?:\/\//, ''))}${ev.expires ? `. Ảnh tự xoá khỏi hosting ngày ${fmtDay(ev.expires)}` : ''}${ev.driveLeft ? ` (đang giữ lâu hơn vì còn ${num(ev.driveLeft)} ảnh chưa chép sang Drive)` : ''}</p></div>
         ${ev.expired ? '' : `<button class="btn primary" data-open="${ev.code}">Mở trạm</button>`}
         <a class="btn" href="report.html?e=${ev.code}" target="_blank" rel="noopener">Báo cáo</a>
         <a class="btn" href="${esc(albumUrlOf(ev))}" target="_blank" rel="noopener">Xem album</a>
@@ -284,7 +284,7 @@ function renderEvent() {
           <p class="note">Khi bật, trạm lưu đặc trưng khuôn mặt của ảnh xử lý từ lúc này để khách bấm "Tìm ảnh có tôi". Nên thông báo việc này cho khách tại sự kiện.</p>
           <label class="set"><span>Câu chia sẻ kèm ảnh (hashtag, tên chương trình)</span><input type="text" id="s-share" maxlength="200" value="${esc(s.share || '')}" placeholder="#TenSuKien #SenseGroup" style="width:100%"></label>
           ${S.status.admin ? `<label class="set"><span>Tự xoá ảnh khỏi hosting</span><select id="s-keepDays">${opt(0, s.keepDays, 'Không tự xoá')}${opt(7, s.keepDays, 'Sau 7 ngày')}${opt(30, s.keepDays, 'Sau 30 ngày')}${opt(90, s.keepDays, 'Sau 90 ngày')}</select></label>
-          <p class="note">Tính từ lần cuối có ảnh mới. Hết hạn thì ảnh trên hosting bị xoá hẳn, nên hãy tải cả album về trước.</p>` : ''}
+          <p class="note">Tính từ lần cuối có ảnh mới. Hết hạn thì ảnh trên hosting bị xoá hẳn; bản trên Google Drive vẫn còn. Nếu sự kiện đã nối Drive mà còn ảnh chưa chép sang, ảnh được giữ thêm, tối đa 30 ngày.</p>` : ''}
         </div>
         <div class="card"><h2>Khung ảnh nhà tài trợ</h2>
           <p class="note">Khung là hình PNG nền trong suốt, phủ kín lên ảnh. Ảnh ngang dùng khung ngang (tỉ lệ 3:2, ví dụ 3000 x 2000 px), ảnh dọc dùng khung dọc (2000 x 3000 px). Thiếu khung nào thì ảnh chiều đó không có khung.</p>

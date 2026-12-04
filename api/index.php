@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -210,7 +210,7 @@ function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
-        'faces' => false, 'share' => '', 'keepDays' => 30];
+        'faces' => false, 'share' => '', 'keepDays' => 7];
 }
 function clean_settings($in): array
 {
@@ -229,8 +229,8 @@ function clean_settings($in): array
     $s['faces'] = !empty($in['faces']);
     $share = trim((string) preg_replace('/\s+/u', ' ', (string) ($in['share'] ?? '')));
     $s['share'] = function_exists('mb_substr') ? mb_substr($share, 0, 200, 'UTF-8') : substr($share, 0, 200);
-    $kd = (int) ($in['keepDays'] ?? 30);
-    $s['keepDays'] = in_array($kd, [0, 7, 30, 90], true) ? $kd : 30;
+    $kd = (int) ($in['keepDays'] ?? 7);
+    $s['keepDays'] = in_array($kd, [0, 7, 30, 90], true) ? $kd : 7;
     return $s;
 }
 /** album.json là file tĩnh khách đọc trực tiếp, nên xem album không tốn PHP. */
@@ -257,11 +257,21 @@ function rebuild_album(array $ev, array $photos): void
         wr(DATA . '/s/' . $ev['slug'] . '.json', $doc, false);
     }
 }
+/** Số ảnh chưa có bản trên Google Drive (chỉ tính khi sự kiện đã nối Drive). */
+function drive_left(array $ev, array $photos): int
+{
+    if (empty($ev['drive'])) return 0;
+    $n = 0;
+    foreach ($photos as $ph) { if (empty($ph['g'])) $n++; }
+    return $n;
+}
 /** Thời điểm ảnh của sự kiện sẽ tự bị xoá khỏi hosting (0 = không tự xoá). Tính từ lần hoạt động gần nhất. */
 function event_expires(array $ev, array $photos): int
 {
     $kd = clean_settings($ev['settings'] ?? null)['keepDays'];
     if (!$kd || !empty($ev['expired'])) return 0;
+    // Sự kiện đã nối Google Drive mà còn ảnh chưa chép sang: giữ thêm (tối đa 30 ngày) để không mất ảnh.
+    if ($kd < 30 && drive_left($ev, $photos) > 0) $kd = 30;
     $last = max((int) strtotime($ev['date'] . ' 23:59:59'), (int) $ev['created']);
     foreach ($photos as $ph) $last = max($last, (int) ($ph['up'] ?? 0));
     return $last + $kd * 86400;
@@ -304,7 +314,8 @@ function public_event(array $ev, array $photos): array
         'settings' => clean_settings($ev['settings'] ?? null),
         'count' => count($photos), 'hidden' => $hidden, 'bytes' => $bytes,
         'expires' => event_expires($ev, $photos), 'expired' => (int) ($ev['expired'] ?? 0), 'expiredCount' => (int) ($ev['expiredCount'] ?? 0),
-        'drive' => isset($ev['drive']) && is_array($ev['drive']) ? $ev['drive'] : null];
+        'drive' => isset($ev['drive']) && is_array($ev['drive']) ? $ev['drive'] : null,
+        'driveLeft' => drive_left($ev, $photos)];
 }
 function rrmdir(string $d): void
 {
@@ -375,6 +386,17 @@ switch ($a) {
     case 'events':
         need_admin();
         $lk = lock();
+        // chuyển một lần: hạn lưu mặc định cũ 30 ngày → 7 ngày cho các sự kiện đã tạo
+        $c = cfg();
+        if (empty($c['mig7'])) {
+            $all = events();
+            foreach ($all as $k => $e) {
+                if ((int) ($e['settings']['keepDays'] ?? 30) === 30) $all[$k]['settings']['keepDays'] = 7;
+            }
+            wr(DATA . '/events.php', $all);
+            $c['mig7'] = 1;
+            wr(DATA . '/config.php', $c);
+        }
         cleanup_expired();
         $list = []; $total = 0;
         foreach (events() as $ev) {

@@ -14,7 +14,7 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 - **Khung ảnh nhà tài trợ**: PNG nền trong suốt, một khung cho ảnh ngang và một khung cho ảnh dọc.
 - **Câu chia sẻ**: hashtag hoặc tên chương trình, đi kèm khi khách bấm "Chia sẻ".
 - **Google Drive**: bấm "Kết nối Google Drive" trong trạm (máy phải đang đăng nhập tài khoản ghi trong `assets/config.js`). Mỗi ảnh trong album được chép thêm một bản vào thư mục `Sense AI Photo/<ngày> <tên sự kiện>` trên Drive, kể cả ảnh đã lên trước khi nối. Ứng dụng chỉ có quyền với file do chính nó tạo (quyền `drive.file`). Client ID quản lý tại Google Cloud, dự án "Sense AI Photo"; ứng dụng đang ở chế độ thử nên chỉ tài khoản trong danh sách người dùng thử mới nối được.
-- **Tự xoá ảnh khỏi hosting**: mặc định 30 ngày sau lần cuối có ảnh mới (đổi được: không tự xoá, 7, 30, 90 ngày). Việc xoá chạy khi có người mở trạm hoặc mở album. Trước hạn nên bấm "Tải cả album (.zip)".
+- **Tự xoá ảnh khỏi hosting**: mặc định 7 ngày sau lần cuối có ảnh mới (đổi được: không tự xoá, 7, 30, 90 ngày). Sự kiện đã nối Google Drive mà còn ảnh chưa chép sang thì được giữ thêm, tối đa 30 ngày. Việc xoá chạy khi có người mở trạm hoặc mở album. Trước hạn nên bấm "Tải cả album (.zip)".
 
 ## Cách dùng tại sự kiện
 
