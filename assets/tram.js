@@ -11,6 +11,8 @@ const top = document.getElementById('top');
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const IMG = /\.(jpe?g|png)$/i;
+// Tự theo dõi thư mục chỉ có trên Chrome/Edge máy tính; điện thoại và Safari thì chọn ảnh bằng tay.
+const CAN_WATCH = typeof window.showDirectoryPicker === 'function';
 const ls = {
   get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* bỏ qua */ } },
@@ -248,9 +250,9 @@ function renderEvent() {
     <div class="cols">
       <section>
         <div class="card source">
-          <button class="btn primary" id="pick">Chọn thư mục ảnh</button>
-          <label class="btn" for="files">Thêm ảnh lẻ</label><input type="file" id="files" accept="image/jpeg,image/png" multiple hidden>
-          <span class="state" id="src-state">Chọn thư mục mà máy ảnh đổ ảnh vào. Ảnh mới xuất hiện trong thư mục sẽ tự được xử lý và đưa lên album.</span>
+          ${CAN_WATCH ? `<button class="btn primary" id="pick">Chọn thư mục ảnh</button>
+          <label class="btn" for="files">Thêm ảnh lẻ</label>` : '<label class="btn primary" for="files">Chọn ảnh từ máy</label>'}<input type="file" id="files" accept="image/jpeg,image/png" multiple hidden>
+          <span class="state" id="src-state">${CAN_WATCH ? 'Chọn thư mục mà máy ảnh đổ ảnh vào. Ảnh mới xuất hiện trong thư mục sẽ tự được xử lý và đưa lên album.' : 'Bấm "Chọn ảnh từ máy" rồi chọn nhiều ảnh cùng lúc; ảnh sẽ được xử lý và đưa lên album. Điện thoại và trình duyệt này không tự theo dõi thư mục được: muốn ảnh tự chạy ngay khi máy ảnh chụp thì mở trạm bằng Chrome hoặc Edge trên máy tính.'}</span>
         </div>
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="all" aria-selected="true">Phiên này</button>
@@ -317,7 +319,7 @@ function renderEvent() {
   qr.make();
   $('#qr').src = qr.createDataURL(8, 0);
 
-  $('#pick').addEventListener('click', pickFolder);
+  if ($('#pick')) $('#pick').addEventListener('click', pickFolder);
   $('#files').addEventListener('change', (e) => { for (const f of e.target.files) addFile(f, true); e.target.value = ''; });
   $('#copy').addEventListener('click', () => copy(albumUrl(), 'Đã sao chép đường dẫn album.'));
   $('#print').addEventListener('click', printQR);
@@ -792,7 +794,7 @@ function paintBlank() {
   const b = $('#blank');
   if (!b) return;
   let msg = '';
-  if (S.tab === 'all' && !S.items.size) msg = 'Chưa có ảnh trong phiên này. Chọn thư mục ảnh, bấm "Thêm ảnh lẻ" hoặc kéo ảnh thả vào đây.';
+  if (S.tab === 'all' && !S.items.size) msg = CAN_WATCH ? 'Chưa có ảnh trong phiên này. Chọn thư mục ảnh, bấm "Thêm ảnh lẻ" hoặc kéo ảnh thả vào đây.' : 'Chưa có ảnh trong phiên này. Bấm "Chọn ảnh từ máy" ở trên để bắt đầu.';
   else if (S.tab === 'review' && ![...S.items.values()].some((i) => i.status === 'review')) msg = 'Không có ảnh nào cần xem lại.';
   else if (S.tab === 'album' && !S.serverPhotos.length) msg = 'Album chưa có ảnh.';
   b.hidden = !msg;
