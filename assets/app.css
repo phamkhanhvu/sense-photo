@@ -97,8 +97,6 @@ img { display: block; max-width: 100%; }
 .promo-t b { display: block; font: 800 16px var(--head); }
 .promo-t span { display: block; font-size: 13px; color: #4a3f5c; }
 .promo-cta { flex: none; padding: 9px 16px; border-radius: 999px; background: linear-gradient(90deg, #d6336c, #f15a25); color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; }
-.promo-poster { display: block; max-width: 360px; margin: 34px auto 6px; padding: 0 18px; }
-.promo-poster img { width: 100%; height: auto; border-radius: 18px; }
 .mine-bar { max-width: 1100px; margin: 0 auto 10px; padding: 0 18px; display: flex; gap: 12px; align-items: center; justify-content: space-between; font-weight: 600; }
 .sheet { position: fixed; inset: 0; z-index: 45; background: rgba(5, 10, 20, .8); display: flex; align-items: flex-end; justify-content: center; }
 .sheet-box { background: var(--panel); border: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); width: 100%; max-width: 560px; }
@@ -198,37 +196,29 @@ input[type="text"], input[type="password"], input[type="date"], select {
   .poster p { font-size: 13pt; color: #333; }
 }
 
-
-/* ================= Album khách: giao diện sang trọng =================
-   Ý tưởng: tấm thiệp mời mở ra một phòng tranh. Nền xanh thông đậm (cùng họ với xanh nhận diện Sense),
-   đường kẻ và nút ánh vàng champagne, tên sự kiện bằng chữ serif thanh, ảnh xếp hàng giữ đúng tỉ lệ.
-   Dải bốn màu Sense chỉ còn là chữ ký nhỏ ở chân trang. */
+/* ================= Album khách: giao diện sang trọng, tông trắng =================
+   Ý tưởng: tấm thiệp mời mở ra một phòng tranh. Nền trắng, chữ xanh thông đậm (cùng họ với xanh nhận diện Sense),
+   đường kẻ ánh vàng champagne, tên sự kiện bằng chữ serif thanh, ảnh xếp hàng giữ đúng tỉ lệ.
+   Dải bốn màu Sense là chữ ký nhỏ ở chân trang. Muốn đổi tông chỉ cần sửa các biến màu dưới đây. */
 body.album {
-  --pine: #0b2219; --pine-2: #10301f; --pine-3: #173c2a;
-  --gold: #c9a96a; --gold-2: #e2c98f; --hair: rgba(201, 169, 106, .38);
-  --ivory: #f4efe5; --sage: #a8b6aa;
+  --bg: #ffffff; --bg-2: #f5f3ee; --ink: #0e2a1f; --ink-2: #1b4331; --muted: #6a756e;
+  --gold: #b8975a; --gold-ink: #866727; --hair: rgba(184, 151, 90, .5);
   --serif: 'Noto Serif Display', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
   --row: 31vw;
-  background: var(--pine); color: var(--ivory);
-  background-image: radial-gradient(120% 60% at 50% 0%, #153a29 0%, var(--pine) 62%);
-  background-attachment: fixed;
+  background: var(--bg); color: var(--ink);
+  background-image: linear-gradient(180deg, #faf8f3 0, #ffffff 420px);
+  background-repeat: no-repeat;
 }
 @media (min-width: 700px) { body.album { --row: 220px; } }
 @media (min-width: 1200px) { body.album { --row: 260px; } }
 body.album > .stripe { display: none; }
-body.album :focus-visible { outline: 2px solid var(--gold-2); outline-offset: 3px; }
+body.album :focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 3px; }
 
 /* Thiệp mời */
-body.album .album-head { position: relative; max-width: none; padding: 22px 16px 26px; overflow: hidden; }
-body.album .album-head::before {
-  content: ''; position: absolute; inset: -40px; background: var(--cover, none) center / cover no-repeat;
-  filter: blur(38px) saturate(.85); opacity: .28; pointer-events: none;
-  -webkit-mask-image: linear-gradient(#000 45%, transparent 96%); mask-image: linear-gradient(#000 45%, transparent 96%);
-}
+body.album .album-head { max-width: none; padding: 22px 16px 28px; }
 body.album .invite {
-  position: relative; max-width: 760px; margin: 0 auto; padding: 44px 22px 38px; text-align: center;
-  border: 1px solid var(--hair); outline: 1px solid rgba(201, 169, 106, .16); outline-offset: 6px;
-  background: linear-gradient(180deg, rgba(11, 34, 25, .58), rgba(11, 34, 25, .82));
+  max-width: 760px; margin: 0 auto; padding: 46px 22px 40px; text-align: center; background: var(--bg);
+  border: 1px solid var(--hair); outline: 1px solid rgba(184, 151, 90, .22); outline-offset: 6px;
   animation: invite-in .9s ease-out both;
 }
 @keyframes invite-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -236,61 +226,59 @@ body.album .invite {
 body.album .album-head .logo { max-height: 54px; max-width: 180px; margin: 0 auto 26px; }
 body.album .album-head h1 {
   font-family: var(--serif); font-weight: 400; letter-spacing: 0; line-height: 1.22;
-  font-size: clamp(2rem, 8.6vw, 3.9rem); color: var(--ivory); text-wrap: balance;
+  font-size: clamp(2rem, 8.6vw, 3.9rem); color: var(--ink); text-wrap: balance;
 }
 body.album .rule { width: 72px; height: 1px; margin: 22px auto 18px; background: linear-gradient(90deg, transparent, var(--gold), transparent); }
-body.album .album-head .meta { margin: 0; display: flex; justify-content: center; gap: 0; color: var(--gold-2); font-size: 13px; letter-spacing: .16em; font-variant-numeric: lining-nums tabular-nums; }
+body.album .album-head .meta { margin: 0; display: flex; justify-content: center; color: var(--gold-ink); font-size: 13px; letter-spacing: .16em; font-variant-numeric: lining-nums tabular-nums; }
 body.album .album-head .meta span { padding: 0 14px; }
 body.album .album-head .meta span + span { border-left: 1px solid var(--hair); }
-body.album .album-head .hint { margin: 16px auto 0; max-width: 34em; color: var(--sage); font-size: 14px; line-height: 1.6; }
+body.album .album-head .hint { margin: 16px auto 0; max-width: 34em; color: var(--muted); font-size: 14px; line-height: 1.6; }
 body.album .invite .btn { margin-top: 24px; }
 
 /* Nút */
-body.album .btn { border-radius: 999px; border: 1px solid var(--hair); background: transparent; color: var(--ivory); font-weight: 500; letter-spacing: .02em; padding: 0 22px; }
-body.album .btn:hover { border-color: var(--gold); }
-body.album .btn.primary { background: var(--gold); border-color: var(--gold); color: #1a1508; font-weight: 600; }
-body.album .btn.primary:hover { background: var(--gold-2); }
+body.album .btn { border-radius: 999px; border: 1px solid var(--hair); background: var(--bg); color: var(--ink); font-weight: 500; letter-spacing: .02em; padding: 0 22px; }
+body.album .btn:hover { border-color: var(--gold-ink); }
+body.album .btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+body.album .btn.primary:hover { background: var(--ink-2); border-color: var(--ink-2); }
 
 /* Phòng tranh: ảnh xếp theo hàng, giữ tỉ lệ thật */
 body.album .grid { display: flex; flex-wrap: wrap; gap: 5px; max-width: 1500px; margin: 0 auto; padding: 0 5px; }
 body.album .grid::after { content: ''; flex-grow: 999; }
 body.album .grid button {
   flex: 1 1 calc(var(--row) * var(--ar, 1.5)); height: var(--row); aspect-ratio: auto;
-  max-width: calc(var(--row) * var(--ar, 1.5) * 1.9); background: var(--pine-2); border-radius: 2px;
+  max-width: calc(var(--row) * var(--ar, 1.5) * 1.9); background: var(--bg-2); border-radius: 2px;
 }
 body.album .grid img { transition: filter .25s, transform .5s; }
-@media (hover: hover) { body.album .grid button:hover img { filter: brightness(1.08); transform: scale(1.015); } }
-body.album .grid button:focus-visible { outline: 2px solid var(--gold-2); outline-offset: -2px; }
+@media (hover: hover) { body.album .grid button:hover img { filter: brightness(1.05); transform: scale(1.015); } }
+body.album .grid button:focus-visible { outline: 2px solid var(--gold-ink); outline-offset: -2px; }
 body.album .mine-bar { max-width: 760px; margin: 0 auto 14px; padding: 12px 18px; font-family: var(--serif); font-size: 1.25rem; font-weight: 400; }
-body.album .new-pill { background: var(--gold); color: #1a1508; font-weight: 600; letter-spacing: .02em; }
-body.album .empty { text-align: center; color: var(--sage); }
-body.album p.empty { font-family: var(--serif); font-style: italic; font-size: 1.2rem; color: var(--ivory); opacity: .86; padding: 34px 26px 10px; }
+body.album .new-pill { background: var(--ink); color: #fff; font-weight: 600; letter-spacing: .02em; box-shadow: 0 8px 24px rgba(14, 42, 31, .25); }
+body.album .empty { text-align: center; color: var(--muted); }
+body.album p.empty { font-family: var(--serif); font-style: italic; font-size: 1.2rem; color: var(--ink); opacity: .8; padding: 34px 26px 10px; }
 body.album .empty.solo { max-width: 620px; padding: 16vh 26px 6vh; }
-body.album .empty.solo h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(1.7rem, 7vw, 2.6rem); line-height: 1.25; color: var(--ivory); }
+body.album .empty.solo h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(1.7rem, 7vw, 2.6rem); line-height: 1.25; color: var(--ink); }
 body.album .empty.solo p { margin-top: 0; line-height: 1.7; }
 
-/* Banner DalatEvent: viền mảnh cho hợp nền */
-body.album .promo { max-width: 760px; margin: 0 16px 22px; border-radius: 16px; box-shadow: 0 0 0 1px var(--hair), 0 14px 34px rgba(0, 0, 0, .28); }
-@media (min-width: 800px) { body.album .promo { margin-left: auto; margin-right: auto; } }
-body.album .promo-poster { margin-top: 52px; }
-body.album .promo-poster img { box-shadow: 0 0 0 1px var(--hair), 0 18px 44px rgba(0, 0, 0, .35); }
+/* Banner nhỏ của app DalatEvent, đặt cuối trang */
+body.album .promo { max-width: 620px; margin: 48px 16px 0; border-radius: 16px; background: #fffaf2; box-shadow: 0 0 0 1px var(--hair); }
+@media (min-width: 660px) { body.album .promo { margin-left: auto; margin-right: auto; } }
 
 /* Chân trang: chữ ký Sense */
-body.album .album-foot { max-width: 760px; text-align: center; padding: 46px 22px 54px; color: var(--sage); font-size: 13px; line-height: 1.7; }
+body.album .album-foot { max-width: 760px; text-align: center; padding: 38px 22px 54px; color: var(--muted); font-size: 13px; line-height: 1.7; }
 body.album .album-foot .sign { width: 56px; height: 3px; margin: 0 auto 18px; border-radius: 2px; background: linear-gradient(90deg, #118847 0 25%, #f26a21 25% 50%, #e60012 50% 75%, #0047ab 75% 100%); }
-body.album .album-foot a { color: var(--gold-2); text-underline-offset: 3px; }
+body.album .album-foot a { color: var(--gold-ink); text-underline-offset: 3px; }
 
 /* Xem ảnh lớn */
-body.album .viewer { background: #050d0a; }
-body.album .viewer .bar { background: rgba(11, 34, 25, .96); border-top: 1px solid var(--hair); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
-body.album .viewer .bar .count { color: var(--gold-2); letter-spacing: .14em; font-size: 12px; font-variant-numeric: tabular-nums; }
-body.album .viewer .x, body.album .viewer .nav { background: rgba(11, 34, 25, .72); color: var(--ivory); border: 1px solid var(--hair); }
+body.album .viewer { background: var(--bg); }
+body.album .viewer .bar { background: var(--bg); border-top: 1px solid var(--hair); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+body.album .viewer .bar .count { color: var(--gold-ink); letter-spacing: .14em; font-size: 12px; font-variant-numeric: tabular-nums; }
+body.album .viewer .x, body.album .viewer .nav { background: rgba(255, 255, 255, .9); color: var(--ink); border: 1px solid var(--hair); }
 body.album .viewer .nav { border-left: 0; border-right: 0; }
 
 /* Bảng "Tìm ảnh có bạn" và thông báo */
-body.album .sheet { background: rgba(4, 12, 9, .82); }
-body.album .sheet-box { background: var(--pine-2); border: 1px solid var(--hair); text-align: center; }
+body.album .sheet { background: rgba(14, 42, 31, .38); }
+body.album .sheet-box { background: var(--bg); border: 1px solid var(--hair); text-align: center; box-shadow: 0 -10px 40px rgba(14, 42, 31, .18); }
 body.album .sheet-box h2 { font-family: var(--serif); font-weight: 400; font-size: 1.7rem; }
-body.album .sheet-box p { color: var(--sage); line-height: 1.6; }
+body.album .sheet-box p { color: var(--muted); line-height: 1.6; }
 body.album .sheet-box .row { justify-content: center; }
-body.album .toast { background: var(--ivory); color: #0b2219; border-radius: 999px; font-weight: 500; padding: 11px 20px; }
+body.album .toast { background: var(--ink); color: #fff; border-radius: 999px; font-weight: 500; padding: 11px 20px; box-shadow: 0 8px 30px rgba(14, 42, 31, .3); }

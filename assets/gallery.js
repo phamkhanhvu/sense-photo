@@ -57,9 +57,6 @@ const promoTop = () => `<a class="promo" href="${APP_LINK}" target="_blank" rel=
     <img src="${ROOT}assets/promo/dalatevent-icon.png" alt="" width="44" height="44">
     <span class="promo-t"><b>DalatEvent</b><span>Sự kiện, địa điểm, lịch trình Đà Lạt trong một ứng dụng. Miễn phí trên App Store.</span></span>
     <span class="promo-cta">${IOS ? 'Tải ngay' : 'Xem app'}</span></a>`;
-const promoPoster = () => `<a class="promo-poster" href="${APP_LINK}" target="_blank" rel="noopener" data-app>
-    <img src="${ROOT}assets/promo/dalatevent-poster.jpg" width="720" height="900" loading="lazy" alt="Đến Đà Lạt, tải ngay DalatEvent: ứng dụng sự kiện, show diễn và lịch trình Đà Lạt, có trên App Store"></a>`;
-
 // ---------- đếm lượt xem, lưu, chia sẻ (gộp lại rồi gửi, phục vụ báo cáo sau sự kiện) ----------
 const T = { n: {}, p: {} };
 const vid = (() => {
@@ -94,7 +91,7 @@ function render() {
   document.title = `${album.name} | Ảnh sự kiện`;
   const date = fmtDate(album.date);
   app.innerHTML = `
-    <header class="album-head"${all.length ? ` style="--cover:url('${base}t/${all[0].id}.jpg')"` : ''}>
+    <header class="album-head">
       <div class="invite">
         ${album.logo ? `<img class="logo" src="${base}logo.png?v=${album.logo}" alt="">` : ''}
         <h1>${esc(album.name)}</h1>
@@ -104,11 +101,10 @@ function render() {
         ${album.faces ? '<button class="btn primary" id="find">Tìm ảnh có tôi</button>' : ''}
       </div>
     </header>
-    ${album.promo !== false ? promoTop() : ''}
     <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
     <section class="grid" id="grid" aria-label="Ảnh sự kiện"></section>
     <div id="more"></div>
-    ${album.promo !== false ? promoPoster() : ''}
+    ${album.promo !== false ? promoTop() : ''}
     <footer class="album-foot">
       <div class="sign" aria-hidden="true"></div>
       <p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p>
