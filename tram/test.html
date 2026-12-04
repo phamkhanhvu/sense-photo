@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Kiểm tra máy | Sense AI Photo</title>
+<link rel="stylesheet" href="../assets/app.css?v=1">
+<style>
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .pair figure { margin: 0; }
+  .pair figcaption { color: var(--muted); font-size: 14px; margin-bottom: 6px; }
+  .pair img { width: 100%; border-radius: 8px; background: var(--raised); }
+  #report { margin-top: 16px; }
+  #report li { margin: 4px 0; }
+  @media (max-width: 700px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="stripe"></div>
+<header class="top"><a class="brand" href="./">Sense AI Photo</a><span class="where">Kiểm tra máy trước sự kiện</span></header>
+<main class="wrap">
+  <div class="card">
+    <h2>Chạy thử trên một ảnh</h2>
+    <p class="note">Ảnh chỉ được xử lý trên máy này để xem kết quả, không tải lên đâu cả.</p>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="run-sample">Chạy với ảnh mẫu</button>
+      <label class="btn" for="own">Chọn ảnh của mình</label><input type="file" id="own" accept="image/jpeg,image/png" hidden>
+      <label class="muted">Mịn da <select id="retouch"><option value="1">Nhẹ</option><option value="2" selected>Vừa</option><option value="3">Mạnh</option></select></label>
+    </div>
+    <ul id="report" class="muted"><li id="face-line">Đang tải bộ nhận diện khuôn mặt…</li></ul>
+    <div class="pair" id="pair" hidden>
+      <figure><figcaption>Ảnh gốc</figcaption><img id="before" alt="Ảnh gốc"></figure>
+      <figure><figcaption>Sau khi chỉnh</figcaption><img id="after" alt="Ảnh sau khi chỉnh"></figure>
+    </div>
+  </div>
+</main>
+<script type="module">
+import { processImage, loadFaceModel, face } from '../assets/pipeline.js?v=1';
+const $ = (s) => document.querySelector(s);
+const report = $('#report');
+const line = (t) => { const li = document.createElement('li'); li.textContent = t; report.appendChild(li); };
+
+const model = loadFaceModel().then((st) => {
+  $('#face-line').textContent = st === 'ready'
+    ? 'Bộ nhận diện khuôn mặt: sẵn sàng.'
+    : `Bộ nhận diện khuôn mặt: không tải được (${face.error || 'lỗi mạng'}). Máy vẫn cân sáng và chèn logo được, nhưng chưa lọc nhắm mắt và chưa mịn da.`;
+  window.__face = st;
+  return st;
+});
+
+async function run(blob, name) {
+  await model;
+  while (report.children.length > 1) report.lastChild.remove();
+  const s = { retouch: +$('#retouch').value, tone: true, blur: 2, eyes: true, edge: 2560, logoPos: 'br', logoScale: 14, logoOpacity: 100 };
+  try {
+    const r = await processImage(blob, s, null, 6 * 1048576);
+    $('#before').src = URL.createObjectURL(blob);
+    $('#after').src = URL.createObjectURL(r.blob);
+    $('#pair').hidden = false;
+    line(`${name}: xuất ${r.w} x ${r.h} px, ${(r.blob.size / 1024).toFixed(0)} KB, xử lý ${(r.info.ms / 1000).toFixed(1)} giây.`);
+    line(`Tìm thấy ${r.info.faces} khuôn mặt, ${r.info.closed} người nhắm mắt.`);
+    line(`Độ nét ${r.info.sharp} (${r.info.sharpKind === 'face' ? 'đo trên khuôn mặt' : 'đo toàn cảnh'}).`);
+    line(r.flags.length ? `Ảnh này sẽ bị giữ lại để xem: ${r.flags.map((f) => ({ blur: 'ảnh mờ', eyes: 'có người nhắm mắt' }[f])).join(', ')}.` : 'Ảnh này đạt, sẽ được đưa thẳng lên album.');
+    window.__result = { w: r.w, h: r.h, size: r.blob.size, flags: r.flags, info: r.info };
+  } catch (e) {
+    line(`Lỗi: ${e.message}`);
+    window.__result = { error: e.message };
+  }
+}
+$('#run-sample').addEventListener('click', async () => run(await (await fetch('../assets/sample.jpg')).blob(), 'Ảnh mẫu'));
+$('#own').addEventListener('change', (e) => e.target.files[0] && run(e.target.files[0], e.target.files[0].name));
+</script>
+</body>
+</html>
