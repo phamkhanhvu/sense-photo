@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -206,6 +206,25 @@ function backfill_slugs(): void
     }
     if ($changed) wr(DATA . '/events.php', $all);
 }
+/** Chuyển một lần: tìm ảnh bằng selfie nay bật sẵn. Sự kiện đã tạo mà chưa có ảnh nào cũng được bật theo;
+ *  sự kiện đã có ảnh thì giữ nguyên, vì ảnh xử lý lúc còn tắt không tìm được bằng selfie. */
+function migrate_faces(): void
+{
+    $c = cfg();
+    if (!empty($c['migFaces'])) return;
+    $lk = lock();
+    $all = events();
+    foreach ($all as $k => $ev) {
+        $ph = photos((string) $ev['code']);
+        if (count($ph) > 0 || !empty($ev['expired']) || !empty($ev['settings']['faces'])) continue;
+        $all[$k]['settings'] = clean_settings(array_merge((array) ($ev['settings'] ?? []), ['faces' => true]));
+        rebuild_album($all[$k], $ph);
+    }
+    wr(DATA . '/events.php', $all);
+    $c = cfg();
+    $c['migFaces'] = 1;
+    wr(DATA . '/config.php', $c);
+}
 function ev_dir(string $code): string
 {
     return DATA . '/e/' . $code;
@@ -234,7 +253,7 @@ function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
-        'faces' => false, 'share' => '', 'keepDays' => 7, 'promo' => true];
+        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true];
 }
 function clean_settings($in): array
 {
@@ -410,6 +429,7 @@ switch ($a) {
 
     case 'events':
         need_admin();
+        migrate_faces();
         $lk = lock();
         backfill_slugs();
         // chuyển một lần: hạn lưu mặc định cũ 30 ngày → 7 ngày cho các sự kiện đã tạo
@@ -517,6 +537,8 @@ switch ($a) {
     case 'event':
         $ev = get_event();
         need_event_access($ev);
+        migrate_faces();
+        $ev = get_event();
         if (empty($ev['slug'])) {
             $lk = lock();
             backfill_slugs();

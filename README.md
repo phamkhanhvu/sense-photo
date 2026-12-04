@@ -10,7 +10,7 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 
 ## Tính năng cho từng sự kiện (bật trong trạm)
 
-- **Tìm ảnh bằng selfie**: trạm tính đặc trưng khuôn mặt (128 số mỗi mặt) cho ảnh xử lý sau khi bật. Khách bấm "Tìm ảnh có tôi", ảnh selfie được xử lý trên điện thoại của khách, chỉ 128 con số được gửi lên để so. Đặc trưng khuôn mặt của album nằm trong file máy chủ không truy cập được từ ngoài. Ngưỡng so khớp là hằng số `FACE_T` trong `api/index.php`.
+- **Tìm ảnh bằng selfie**: bật sẵn cho sự kiện mới (tắt được ở thẻ "Cho khách" trong trạm). Trạm tính đặc trưng khuôn mặt (128 số mỗi mặt) cho ảnh xử lý trong lúc đang bật; ảnh xử lý lúc tắt thì không tìm được. Khách bấm "Tìm ảnh có tôi", ảnh selfie được xử lý trên điện thoại của khách, chỉ 128 con số được gửi lên để so. Đặc trưng khuôn mặt của album nằm trong file máy chủ không truy cập được từ ngoài. Ngưỡng so khớp là hằng số `FACE_T` trong `api/index.php`.
 - **Khung ảnh nhà tài trợ**: PNG nền trong suốt, một khung cho ảnh ngang và một khung cho ảnh dọc.
 - **Banner app DalatEvent**: cuối album có một banner nhỏ tải app DalatEvent (nội dung lấy từ dalatevent.com/app). iPhone mở thẳng App Store, máy khác mở trang giới thiệu. Tắt được cho từng sự kiện; lượt bấm có trong báo cáo.
 - **Câu chia sẻ**: hashtag hoặc tên chương trình, đi kèm khi khách bấm "Chia sẻ".
