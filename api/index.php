@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -340,7 +340,7 @@ function public_event(array $ev, array $photos): array
         'count' => count($photos), 'hidden' => $hidden, 'bytes' => $bytes,
         'expires' => event_expires($ev, $photos), 'expired' => (int) ($ev['expired'] ?? 0), 'expiredCount' => (int) ($ev['expiredCount'] ?? 0),
         'drive' => isset($ev['drive']) && is_array($ev['drive']) ? $ev['drive'] : null,
-        'driveLeft' => drive_left($ev, $photos)];
+        'driveLeft' => drive_left($ev, $photos), 'driveSrc' => (string) ($ev['driveSrc'] ?? '')];
 }
 function rrmdir(string $d): void
 {
@@ -432,7 +432,31 @@ switch ($a) {
             $list[] = $pe;
         }
         usort($list, function ($x, $y) { return $y['created'] <=> $x['created']; });
-        out(['ok' => true, 'events' => $list, 'bytes' => $total, 'cap' => cap_bytes()]);
+        $c = cfg();
+        out(['ok' => true, 'events' => $list, 'bytes' => $total, 'cap' => cap_bytes(), 'hasGkey' => !empty($c['gkey'])]);
+
+    case 'gkey': // quản trị dán khoá đọc Google Drive (API key đã giới hạn cho sensegroup.vn)
+        need_post();
+        need_admin();
+        $key = trim((string) p('key'));
+        if ($key !== '' && !preg_match('/^AIza[0-9A-Za-z_-]{30,60}$/', $key)) fail('Khoá không đúng dạng. Khoá Google bắt đầu bằng "AIza".');
+        $lk = lock();
+        $c = cfg();
+        $c['gkey'] = $key;
+        wr(DATA . '/config.php', $c);
+        out(['ok' => true, 'hasGkey' => $key !== '']);
+
+    case 'drive_src': // thư mục Google Drive làm nguồn ảnh của sự kiện
+        need_post();
+        $ev = get_event();
+        need_event_access($ev);
+        $folder = (string) p('folder');
+        if ($folder !== '' && !preg_match('/^[A-Za-z0-9_-]{10,100}$/', $folder)) fail('Thư mục Drive không hợp lệ.');
+        $lk = lock();
+        $all = events();
+        $all[$ev['code']]['driveSrc'] = $folder;
+        wr(DATA . '/events.php', $all);
+        out(['ok' => true]);
 
     case 'cap': // quản trị đặt trần dung lượng ảnh sự kiện
         need_post();
@@ -501,7 +525,9 @@ switch ($a) {
         $ph = photos($ev['code']);
         $pe = public_event($ev, $ph);
         if (is_admin()) $pe['key'] = $ev['key'];
-        out(['ok' => true, 'event' => $pe, 'photos' => $ph, 'usage' => ['bytes' => total_bytes(events()), 'cap' => cap_bytes()]]);
+        $c = cfg();
+        out(['ok' => true, 'event' => $pe, 'photos' => $ph, 'usage' => ['bytes' => total_bytes(events()), 'cap' => cap_bytes()],
+            'gkey' => (string) ($c['gkey'] ?? '')]);
 
     case 'settings':
         need_post();

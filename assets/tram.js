@@ -19,7 +19,7 @@ const ls = {
 };
 
 const S = {
-  status: null, event: null, key: null, pretty: false, driveQ: [], driveActive: 0, driveFail: 0,
+  status: null, event: null, key: null, pretty: false, driveQ: [], driveActive: 0, driveFail: 0, gkey: '', gdTimer: null, gdBusy: false,
   items: new Map(), queue: [], working: false, upQueue: [], upActive: 0,
   serverPhotos: [], known: new Set(), rejected: new Set(), handled: new Set(), sizes: new Map(),
   dir: null, timer: null, scanning: false, logo: null, frameL: null, frameP: null, tab: 'all', saveTimer: null,
@@ -170,6 +170,11 @@ async function viewEvents() {
       <label class="set" style="max-width:320px"><span>Giới hạn cho ảnh sự kiện</span><select id="cap">${[1, 2, 3, 5, 8, 12].map((g) => `<option value="${g}"${Math.round(data.cap / 1073741824) === g ? ' selected' : ''}>${g} GB</option>`).join('')}</select></label>
       <p class="note">Mỗi 1.000 ảnh chiếm khoảng 0,4–0,6 GB. Sau khi giao ảnh, tải album về rồi xoá sự kiện cũ để lấy lại chỗ.</p>
     </div>
+    <form class="card" id="gkey-form" style="margin-top:14px"><h2>Google Drive làm nguồn ảnh</h2>
+      <p class="note"><span class="dot ${data.hasGkey ? 'ok' : 'bad'}"></span>${data.hasGkey ? 'Đã có khoá đọc Google Drive. Trong trạm, dán link thư mục Drive là trạm tự lấy ảnh.' : 'Chưa có khoá đọc Google Drive, nên trạm chưa lấy được ảnh từ link Drive.'}</p>
+      <div class="row" style="margin-top:12px"><input type="password" id="gkey" autocomplete="off" placeholder="${data.hasGkey ? 'Dán khoá mới nếu muốn đổi' : 'Dán khoá (bắt đầu bằng AIza)'}" style="flex:1;min-width:220px"><button class="btn primary">Lưu khoá</button></div>
+      <p class="note">Lấy khoá tại Google Cloud của tài khoản media.sense.dalat@gmail.com: mở <a href="https://console.cloud.google.com/apis/credentials?project=sense-ai-photo" target="_blank" rel="noopener">trang Credentials của dự án Sense AI Photo</a>, ở dòng "Sense AI Photo doc Drive" bấm "Show key" rồi sao chép. Khoá này chỉ dùng được từ sensegroup.vn và chỉ đọc được file Drive đã chia sẻ công khai.</p>
+    </form>
   </div>`;
   // ô đường dẫn tự chạy theo tên cho tới khi người dùng tự sửa
   let slugEdited = false;
@@ -182,6 +187,10 @@ async function viewEvents() {
       const r = await api('event_save', { json: { name: $('#name').value, date: $('#date').value, slug: $('#slug').value } });
       openEvent(r.event.code);
     } catch (err) { $('#err').textContent = err.message; }
+  });
+  $('#gkey-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api('gkey', { json: { key: $('#gkey').value.trim() } }); toast('Đã lưu khoá đọc Google Drive.'); viewEvents(); } catch (err) { toast(err.message); }
   });
   $('#cap').addEventListener('change', async (e) => {
     try { await api('cap', { json: { gb: +e.target.value } }); toast('Đã đổi giới hạn dung lượng.'); viewEvents(); } catch (err) { toast(err.message); }
@@ -203,6 +212,8 @@ async function onEventsClick(e) {
 // ---------- trạm của một sự kiện ----------
 function stopEvent() {
   if (S.timer) clearInterval(S.timer);
+  if (S.gdTimer) clearInterval(S.gdTimer);
+  S.gdTimer = null;
   Object.assign(S, { event: null, items: new Map(), queue: [], upQueue: [], serverPhotos: [], known: new Set(), handled: new Set(), sizes: new Map(), dir: null, timer: null, logo: null, frameL: null, frameP: null, tab: 'all', driveQ: [], driveFail: 0 });
 }
 async function openEvent(code) {
@@ -217,6 +228,7 @@ async function openEvent(code) {
   }
   S.event = data.event;
   S.usage = data.usage || null;
+  S.gkey = data.gkey || '';
   S.serverPhotos = data.photos;
   S.known = new Set(data.photos.map((p) => p.src).filter(Boolean));
   try { S.rejected = new Set(JSON.parse(ls.get(`sp.rej.${code}`) || '[]')); } catch (e) { S.rejected = new Set(); }
@@ -225,6 +237,7 @@ async function openEvent(code) {
   for (const kind of Object.keys(ASSETS)) loadAsset(kind);
   loadFaceModel().then(paintFace);
   if (S.event.settings.faces) loadFaceId().then(paintFace);
+  if (S.event.driveSrc) { $('#gd-link').value = `https://drive.google.com/drive/folders/${S.event.driveSrc}`; startDriveSource(S.event.driveSrc, true); }
 }
 const albumUrl = () => albumUrlOf(S.event);
 const showUrl = () => new URL(`../show.html?${S.event.slug ? `s=${S.event.slug}` : `e=${S.event.code}`}${S.pretty ? '' : '&plain=1'}`, location.href).href;
@@ -252,7 +265,12 @@ function renderEvent() {
         <div class="card source">
           ${CAN_WATCH ? `<button class="btn primary" id="pick">Chọn thư mục ảnh</button>
           <label class="btn" for="files">Thêm ảnh lẻ</label>` : '<label class="btn primary" for="files">Chọn ảnh từ máy</label>'}<input type="file" id="files" accept="image/jpeg,image/png" multiple hidden>
-          <span class="state" id="src-state">${CAN_WATCH ? 'Chọn thư mục mà máy ảnh đổ ảnh vào. Ảnh mới xuất hiện trong thư mục sẽ tự được xử lý và đưa lên album.' : 'Bấm "Chọn ảnh từ máy" rồi chọn nhiều ảnh cùng lúc; ảnh sẽ được xử lý và đưa lên album. Điện thoại và trình duyệt này không tự theo dõi thư mục được: muốn ảnh tự chạy ngay khi máy ảnh chụp thì mở trạm bằng Chrome hoặc Edge trên máy tính.'}</span>
+          <span class="state" id="src-state">${CAN_WATCH ? 'Chọn thư mục mà máy ảnh đổ ảnh vào. Ảnh mới xuất hiện trong thư mục sẽ tự được xử lý và đưa lên album.' : 'Bấm "Chọn ảnh từ máy" rồi chọn nhiều ảnh cùng lúc; ảnh sẽ được xử lý và đưa lên album. Điện thoại không tự theo dõi thư mục trong máy được: muốn ảnh tự chạy thì dán link thư mục Google Drive ở ô bên dưới, hoặc mở trạm bằng Chrome hay Edge trên máy tính.'}</span>
+        </div>
+        <div class="card source" style="margin-top:12px">
+          <input type="text" id="gd-link" placeholder="Hoặc dán link thư mục Google Drive có ảnh" style="flex:1;min-width:220px" autocomplete="off" spellcheck="false">
+          <button class="btn" id="gd-go">Lấy ảnh từ Drive</button>
+          <span class="state" id="gd-state" style="flex-basis:100%">Thư mục Drive cần bật chia sẻ "Bất kỳ ai có đường liên kết đều xem được". Trạm tự lấy ảnh mới trong thư mục mỗi 20 giây.</span>
         </div>
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="all" aria-selected="true">Phiên này</button>
@@ -320,6 +338,11 @@ function renderEvent() {
   $('#qr').src = qr.createDataURL(8, 0);
 
   if ($('#pick')) $('#pick').addEventListener('click', pickFolder);
+  $('#gd-go').addEventListener('click', () => {
+    const id = driveFolderId($('#gd-link').value);
+    if (!id) return toast('Link chưa đúng. Hãy dán link thư mục Google Drive, dạng drive.google.com/drive/folders/…');
+    startDriveSource(id, false);
+  });
   $('#files').addEventListener('change', (e) => { for (const f of e.target.files) addFile(f, true); e.target.value = ''; });
   $('#copy').addEventListener('click', () => copy(albumUrl(), 'Đã sao chép đường dẫn album.'));
   $('#print').addEventListener('click', printQR);
@@ -508,7 +531,7 @@ function addFile(file, manual) {
   if (S.items.has(key)) return;
   if (S.known.has(key)) { if (manual) toast(`"${file.name}" đã có trong album.`); return; }
   if (S.rejected.has(key) && !manual) return;
-  const it = { key, file, name: file.name, status: 'queued', result: null, thumbUrl: null, id: null, error: '' };
+  const it = { key, file, name: file.name, shot: Math.round(file.lastModified / 1000), status: 'queued', result: null, thumbUrl: null, id: null, error: '' };
   S.items.set(key, it);
   S.queue.push(it);
   paintItem(it, true);
@@ -558,6 +581,86 @@ async function scan() {
   S.scanning = false;
 }
 
+// ---------- nguồn ảnh là một thư mục Google Drive (chia sẻ bằng đường liên kết) ----------
+function driveFolderId(text) {
+  const t = String(text || '').trim();
+  const m = /\/folders\/([A-Za-z0-9_-]{10,})/.exec(t) || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(t) || /^([A-Za-z0-9_-]{20,})$/.exec(t);
+  return m ? m[1] : null;
+}
+async function gdList(folder) {
+  let out = [], token = '';
+  do {
+    const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(`'${folder}' in parents and trashed=false`)}&fields=${encodeURIComponent('nextPageToken,files(id,name,mimeType,modifiedTime)')}&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&key=${S.gkey}${token ? `&pageToken=${token}` : ''}`;
+    const r = await fetch(url);
+    if (!r.ok) throw Object.assign(new Error('Drive'), { status: r.status });
+    const j = await r.json();
+    out = out.concat(j.files || []);
+    token = j.nextPageToken || '';
+  } while (token);
+  return out;
+}
+async function gdWalk(folder, depth, acc) {
+  for (const f of await gdList(folder)) {
+    if (f.mimeType === 'application/vnd.google-apps.folder') { if (depth < 2) await gdWalk(f.id, depth + 1, acc); }
+    else if (f.mimeType === 'image/jpeg' || f.mimeType === 'image/png') acc.push(f);
+    else acc.skipped = (acc.skipped || 0) + 1;
+  }
+  return acc;
+}
+async function gdDownload(it) {
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${it.remote.id}?alt=media&supportsAllDrives=true&key=${S.gkey}`);
+  if (!r.ok) throw new Error(`Không tải được ảnh này từ Google Drive (mã ${r.status}).`);
+  const b = await r.blob();
+  return new File([b], it.name, { type: b.type || 'image/jpeg', lastModified: it.shot * 1000 });
+}
+function gdError(e) {
+  return e.status === 404 ? 'Không thấy thư mục này. Kiểm tra lại link, và bật chia sẻ "Bất kỳ ai có đường liên kết đều xem được" cho thư mục.'
+    : e.status === 403 || e.status === 400 ? `Google không cho đọc thư mục (mã ${e.status}). Kiểm tra thư mục đã bật chia sẻ bằng đường liên kết, và khoá đọc Google Drive ở trang "Các sự kiện" đã đúng.`
+      : 'Chưa đọc được thư mục Drive (mạng chập chờn?). Trạm sẽ tự thử lại.';
+}
+async function scanDriveSource() {
+  if (S.gdBusy || !S.event || !S.event.driveSrc) return;
+  S.gdBusy = true;
+  const el = $('#gd-state'), code = S.event.code;
+  try {
+    const files = await gdWalk(S.event.driveSrc, 0, []);
+    if (!S.event || S.event.code !== code) return;
+    let fresh = 0;
+    for (const f of files) {
+      const key = `gd|${f.id}|${f.modifiedTime}`;
+      if (S.items.has(key) || S.known.has(key) || S.rejected.has(key)) continue;
+      const it = { key, file: null, remote: { id: f.id }, name: f.name, shot: Math.round(Date.parse(f.modifiedTime) / 1000) || Math.round(Date.now() / 1000), status: 'queued', result: null, thumbUrl: null, id: null, error: '' };
+      S.items.set(key, it);
+      S.queue.push(it);
+      paintItem(it, true);
+      fresh++;
+    }
+    if (el) el.textContent = `Đang lấy ảnh từ thư mục Drive: ${num(files.length)} ảnh trong thư mục${fresh ? `, ${num(fresh)} ảnh mới vừa đưa vào hàng chờ` : ''}${files.skipped ? `, bỏ qua ${num(files.skipped)} tệp không phải JPEG/PNG` : ''}. Trạm tự kiểm tra ảnh mới mỗi 20 giây.`;
+    if (fresh) { paintStats(); pump(); }
+  } catch (e) {
+    if (el) el.textContent = gdError(e);
+  }
+  S.gdBusy = false;
+}
+async function startDriveSource(folder, silent) {
+  const el = $('#gd-state');
+  if (!S.gkey) {
+    if (el) el.textContent = 'Chưa có khoá đọc Google Drive. Quản trị cần dán khoá ở trang "Các sự kiện" (mục Google Drive), rồi tải lại trang này.';
+    return;
+  }
+  if (S.event.driveSrc !== folder || !silent) {
+    // thử đọc trước; đọc được mới ghi nhớ thư mục này cho sự kiện (link sai thì thư mục đang dùng vẫn giữ nguyên)
+    if (el) el.textContent = 'Đang đọc thư mục Drive…';
+    try { await gdList(folder); } catch (e) { if (el) el.textContent = gdError(e); return; }
+    try { await api('drive_src', { e: S.event.code, json: { folder } }); } catch (e) { toast(e.message); return; }
+    S.event.driveSrc = folder;
+  }
+  if (S.gdTimer) clearInterval(S.gdTimer);
+  S.gdTimer = setInterval(scanDriveSource, 20000);
+  if (el) el.textContent = 'Đang đọc thư mục Drive…';
+  scanDriveSource();
+}
+
 // ---------- hàng chờ xử lý & tải lên ----------
 const busy = () => S.working || S.queue.length > 0 || S.upActive > 0 || S.upQueue.length > 0;
 function maxBytes() {
@@ -577,8 +680,10 @@ async function pump() {
     if (face.state === 'idle' || face.state === 'loading') { await loadFaceModel(); paintFace(); }
     if (S.event && S.event.settings.faces && faceId.state !== 'ready' && faceId.state !== 'failed') { await loadFaceId(); paintFace(); }
     if (!S.event || S.event.code !== code) return;
+    if (!it.file && it.remote) it.file = await gdDownload(it); // ảnh nằm trên Google Drive: tải về ngay trước khi xử lý
     const res = await processImage(it.file, S.event.settings, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
     if (!S.event || S.event.code !== code) return;
+    if (it.remote) it.file = null; // ảnh gốc vẫn nằm trên Drive, không giữ trong bộ nhớ
     it.result = res;
     if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
     it.thumbUrl = URL.createObjectURL(res.thumb);
@@ -613,13 +718,14 @@ async function uploadOne(it) {
     const fd = new FormData();
     fd.append('photo', it.result.blob, 'p.jpg');
     fd.append('thumb', it.result.thumb, 't.jpg');
-    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: Math.round(it.file.lastModified / 1000), flags: it.result.flags, fd: it.result.fd || [] }));
+    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: it.shot, flags: it.result.flags, fd: it.result.fd || [] }));
     try {
       const r = await api('upload', { e: code, form: fd });
       it.id = r.id;
       it.status = 'done';
       S.known.add(it.key);
-      if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: Math.round(it.file.lastModified / 1000), name: it.name, flags: it.result.flags, hidden: false, src: it.key });
+      if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: it.shot, name: it.name, flags: it.result.flags, hidden: false, src: it.key });
+      if (it.remote) it.file = null; // ảnh gốc vẫn nằm trên Drive, không giữ trong bộ nhớ
       if (S.event.drive && drive.state !== 'off') queueDrive(r.id);
       paintDrive();
       it.result.blob = null;
