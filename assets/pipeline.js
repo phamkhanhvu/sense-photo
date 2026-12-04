@@ -215,8 +215,14 @@ function toFace(lm, blend, t) {
     if (c.categoryName === 'eyeBlinkLeft') blinkL = c.score;
     else if (c.categoryName === 'eyeBlinkRight') blinkR = c.score;
   }
+  const mid = (idx) => {
+    let sx = 0, sy = 0;
+    for (const i of idx) { sx += t.x + lm[i].x * t.w; sy += t.y + lm[i].y * t.h; }
+    return [sx / idx.length, sy / idx.length];
+  };
   return {
     x: x0, y: y0, w: x1 - x0, h: y1 - y0, blinkL, blinkR,
+    eyeA: mid(EYE_L), eyeB: mid(EYE_R), mouth: mid(LIPS), // tâm mắt và miệng, dùng để nhận diện "ảnh có tôi"
     oval: poly(lm, OVAL, t, 0.97),
     holes: [poly(lm, EYE_L, t, 1.45), poly(lm, EYE_R, t, 1.45), poly(lm, BROW_L, t, 1.25), poly(lm, BROW_R, t, 1.25), poly(lm, LIPS, t, 1.15)],
   };
@@ -318,7 +324,42 @@ function smoothFace(canvas, f, amount) {
   cx.putImageData(img, x0, y0);
 }
 
-// ---------- logo ----------
+// ---------- đặc trưng khuôn mặt cho "tìm ảnh có tôi" ----------
+let faceIdMod = null;
+export const faceId = { state: 'idle' }; // idle | loading | ready | failed
+export async function loadFaceId() {
+  if (faceId.state === 'ready') return 'ready';
+  if (faceId.state === 'loading') {
+    while (faceId.state === 'loading') await new Promise((r) => setTimeout(r, 150));
+    return faceId.state;
+  }
+  faceId.state = 'loading';
+  try {
+    faceIdMod = await import(new URL('./faceid.js?v=3', import.meta.url).href);
+    await faceIdMod.loadRecognizer(false);
+    faceId.state = 'ready';
+  } catch (e) { faceId.state = 'failed'; }
+  return faceId.state;
+}
+async function describeFaces(canvas, faces) {
+  const out = [];
+  for (const f of faces) {
+    if (out.length >= 30) break;
+    if (f.w < 56 || !f.eyeA) continue; // mặt quá nhỏ thì nhận diện không đáng tin
+    try {
+      const d = await faceIdMod.descriptorFromPoints(canvas, f.eyeA, f.eyeB, f.mouth);
+      if (d) out.push(faceIdMod.pack(d));
+    } catch (e) { /* bỏ qua mặt này */ }
+  }
+  return out;
+}
+
+// ---------- khung ảnh & logo ----------
+function drawFrame(canvas, frame) {
+  const x = ctx2d(canvas, true);
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(frame, 0, 0, canvas.width, canvas.height);
+}
 function drawLogo(canvas, logo, s) {
   const W = canvas.width, H = canvas.height, x = ctx2d(canvas, true);
   const lw = Math.sqrt(W * H) * ((s.logoScale || 14) / 100), lh = (lw * logo.height) / logo.width;
@@ -334,10 +375,11 @@ function drawLogo(canvas, logo, s) {
  * Xử lý một ảnh.
  * @param {Blob} file ảnh gốc (JPEG/PNG)
  * @param {object} s cài đặt sự kiện {retouch,tone,blur,eyes,edge,logoPos,logoScale,logoOpacity}
- * @param {ImageBitmap|HTMLImageElement|null} logo
+ * @param {{logo?:ImageBitmap, frameL?:ImageBitmap, frameP?:ImageBitmap}|null} assets logo và khung ảnh ngang/dọc
  * @param {number} maxBytes giới hạn dung lượng ảnh xuất ra
  */
-export async function processImage(file, s, logo, maxBytes) {
+export async function processImage(file, s, assets, maxBytes) {
+  const { logo = null, frameL = null, frameP = null } = assets || {};
   const t0 = performance.now();
   let bmp;
   try {
@@ -364,7 +406,7 @@ export async function processImage(file, s, logo, maxBytes) {
   }
 
   let faces = null;
-  if (s.eyes || s.retouch > 0 || s.blur > 0) {
+  if (s.eyes || s.retouch > 0 || s.blur > 0 || s.faces) {
     try { faces = await detectFaces(canvas); } catch (e) { faces = null; }
   }
   const big = (faces || []).slice().sort((a, b) => b.w * b.h - a.w * a.h);
@@ -387,6 +429,11 @@ export async function processImage(file, s, logo, maxBytes) {
   }
   await tick();
 
+  // đặc trưng khuôn mặt lấy trước khi mịn da và chèn khung, để nhận diện chính xác hơn
+  let fd = [];
+  if (s.faces && big.length && faceId.state === 'ready') fd = await describeFaces(canvas, big);
+  info.fd = fd.length;
+
   if (s.retouch > 0 && big.length) {
     for (const f of big) {
       if (f.w < W * 0.035 || !f.oval) continue;
@@ -395,6 +442,8 @@ export async function processImage(file, s, logo, maxBytes) {
     }
   }
 
+  const frame = W >= H ? frameL : frameP;
+  if (frame) drawFrame(canvas, frame);
   if (logo) drawLogo(canvas, logo, s);
 
   let q = 0.9, blob = await toBlob(canvas, q);
@@ -406,5 +455,5 @@ export async function processImage(file, s, logo, maxBytes) {
   const thumb = await toBlob(tcv, 0.8);
 
   info.ms = Math.round(performance.now() - t0);
-  return { blob, thumb, w: W, h: H, flags, info };
+  return { blob, thumb, w: W, h: H, flags, info, fd };
 }

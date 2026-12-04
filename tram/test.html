@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Kiểm tra máy | Sense AI Photo</title>
-<link rel="stylesheet" href="../assets/app.css?v=2">
+<link rel="stylesheet" href="../assets/app.css?v=3">
 <style>
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
   .pair figure { margin: 0; }
@@ -36,7 +36,7 @@
   </div>
 </main>
 <script type="module">
-import { processImage, loadFaceModel, face } from '../assets/pipeline.js?v=1';
+import { processImage, loadFaceModel, face, loadFaceId } from '../assets/pipeline.js?v=3';
 const $ = (s) => document.querySelector(s);
 const report = $('#report');
 const line = (t) => { const li = document.createElement('li'); li.textContent = t; report.appendChild(li); };
@@ -52,7 +52,8 @@ const model = loadFaceModel().then((st) => {
 async function run(blob, name) {
   await model;
   while (report.children.length > 1) report.lastChild.remove();
-  const s = { retouch: +$('#retouch').value, tone: true, blur: 2, eyes: true, edge: 2560, logoPos: 'br', logoScale: 14, logoOpacity: 100 };
+  const idState = await loadFaceId();
+  const s = { retouch: +$('#retouch').value, tone: true, blur: 2, eyes: true, edge: 2560, logoPos: 'br', logoScale: 14, logoOpacity: 100, faces: idState === 'ready' };
   try {
     const r = await processImage(blob, s, null, 6 * 1048576);
     $('#before').src = URL.createObjectURL(blob);
@@ -62,7 +63,21 @@ async function run(blob, name) {
     line(`Tìm thấy ${r.info.faces} khuôn mặt, ${r.info.closed} người nhắm mắt.`);
     line(`Độ nét ${r.info.sharp} (${r.info.sharpKind === 'face' ? 'đo trên khuôn mặt' : 'đo toàn cảnh'}).`);
     line(r.flags.length ? `Ảnh này sẽ bị giữ lại để xem: ${r.flags.map((f) => ({ blur: 'ảnh mờ', eyes: 'có người nhắm mắt' }[f])).join(', ')}.` : 'Ảnh này đạt, sẽ được đưa thẳng lên album.');
-    window.__result = { w: r.w, h: r.h, size: r.blob.size, flags: r.flags, info: r.info };
+    window.__result = { w: r.w, h: r.h, size: r.blob.size, flags: r.flags, info: r.info, idState };
+    // kiểm tra phần "tìm ảnh có tôi": đặc trưng do trạm tính phải khớp với đặc trưng do điện thoại khách tính trên cùng khuôn mặt
+    if (idState !== 'ready') line('Tìm ảnh bằng selfie: không tải được bộ nhận diện trên máy này.');
+    else if (r.fd.length) {
+      const fid = await import('../assets/faceid.js?v=3');
+      await fid.loadRecognizer(true);
+      const mine = await fid.descriptorFromSelfie(blob);
+      if (mine) {
+        const raw = atob(r.fd[0]), a = new Float32Array(128);
+        for (let i = 0; i < 128; i++) { const v = raw.charCodeAt(i); a[i] = (v > 127 ? v - 256 : v) / 200; }
+        const dist = fid.distance(a, mine);
+        line(`Tìm ảnh bằng selfie: thử khớp cùng một khuôn mặt cho khoảng cách ${dist.toFixed(2)} (dưới 0,50 là khớp).`);
+        window.__result.idDist = +dist.toFixed(3);
+      } else line('Tìm ảnh bằng selfie: bộ dò của điện thoại không thấy mặt trong ảnh này.');
+    } else line('Tìm ảnh bằng selfie: ảnh này không có khuôn mặt đủ lớn để lưu đặc trưng.');
   } catch (e) {
     line(`Lỗi: ${e.message}`);
     window.__result = { error: e.message };

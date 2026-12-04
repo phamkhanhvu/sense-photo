@@ -1,4 +1,4 @@
-// Album cho khách: quét QR → xem ảnh → lưu về máy. Tự cập nhật khi có ảnh mới.
+// Album cho khách: quét QR → xem ảnh → lưu, chia sẻ, tìm ảnh có mình. Tự cập nhật khi có ảnh mới.
 const app = document.getElementById('app');
 // Gốc của ứng dụng (…/photo/), tính từ vị trí file này để đường dẫn đẹp /photo/<ten-su-kien> vẫn tải đúng dữ liệu.
 const ROOT = new URL('../', import.meta.url).href;
@@ -16,8 +16,10 @@ let base = `${ROOT}data/e/${code}/`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PAGE = 60;
 
-let album = null;      // dữ liệu album.json
-let photos = [];       // đang hiển thị, mới nhất trước
+let album = null;      // dữ liệu album
+let all = [];          // mọi ảnh, mới nhất trước
+let photos = [];       // ảnh đang hiển thị (tất cả, hoặc chỉ ảnh có khách khi đã tìm bằng selfie)
+let mine = null;       // Set mã ảnh có khách, hoặc null
 let pending = [];      // ảnh mới chưa chèn (khi khách đang cuộn xem)
 let shown = 0;
 let viewing = -1;
@@ -37,11 +39,46 @@ async function load() {
   if (j.code) { code = j.code; base = `${ROOT}data/e/${code}/`; }
   return j;
 }
+function toast(msg, ms = 3500) {
+  document.querySelectorAll('.toast').forEach((t) => t.remove());
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.setAttribute('role', 'status');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+const albumLink = () => location.href.split('#')[0];
+
+// ---------- đếm lượt xem, lưu, chia sẻ (gộp lại rồi gửi, phục vụ báo cáo sau sự kiện) ----------
+const T = { n: {}, p: {} };
+const vid = (() => {
+  try {
+    let v = localStorage.getItem('sp.v');
+    if (!v) { v = Math.random().toString(36).slice(2, 12); localStorage.setItem('sp.v', v); }
+    return v;
+  } catch (e) { return ''; }
+})();
+function track(kind, id) {
+  T.n[kind] = (T.n[kind] || 0) + 1;
+  const i = { view: 0, save: 1, share: 2 }[kind];
+  if (id && i !== undefined) (T.p[id] || (T.p[id] = [0, 0, 0]))[i]++;
+}
+function flush() {
+  if (!/^[a-z0-9]{8}$/.test(code) || !Object.keys(T.n).length) return;
+  const body = JSON.stringify({ e: code, v: vid, n: T.n, p: T.p }), url = `${ROOT}api/index.php?a=hit`;
+  T.n = {}; T.p = {};
+  if (!(navigator.sendBeacon && navigator.sendBeacon(url, body))) fetch(url, { method: 'POST', body, keepalive: true }).catch(() => {});
+}
+setInterval(flush, 20000);
+window.addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => document.hidden && flush());
 
 function message(title, text) {
   app.innerHTML = `<section class="empty"><h1>${esc(title)}</h1><p>${esc(text)}</p></section>
     <footer class="album-foot"><p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p></footer>`;
 }
+const EXPIRED = ['Album này đã hết hạn lưu', 'Ảnh của sự kiện đã được gỡ khỏi trang. Bạn liên hệ Sense Group nếu cần nhận lại ảnh.'];
 
 function render() {
   document.title = `${album.name} | Ảnh sự kiện`;
@@ -51,8 +88,10 @@ function render() {
       ${album.logo ? `<img class="logo" src="${base}logo.png?v=${album.logo}" alt="">` : ''}
       <h1>${esc(album.name)}</h1>
       <p class="meta"><span id="count"></span>${date ? `, ngày ${date}` : ''}</p>
-      <p class="hint">Chạm vào ảnh để xem lớn và lưu về máy. Ảnh mới sẽ tự hiện lên.</p>
+      <p class="hint">Chạm vào ảnh để xem lớn, lưu về máy hoặc chia sẻ. Ảnh mới sẽ tự hiện lên.</p>
+      ${album.faces ? '<button class="btn primary" id="find" style="margin-top:14px">Tìm ảnh có tôi</button>' : ''}
     </header>
+    <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
     <section class="grid" id="grid" aria-label="Ảnh sự kiện"></section>
     <div id="more"></div>
     <footer class="album-foot">
@@ -64,7 +103,10 @@ function render() {
     const b = e.target.closest('button[data-id]');
     if (b) openViewer(photos.findIndex((p) => p.id === b.dataset.id));
   });
+  if (album.faces) document.getElementById('find').addEventListener('click', openFind);
+  document.getElementById('mine-off').addEventListener('click', () => setMine(null));
   new IntersectionObserver((en) => en[0].isIntersecting && showMore(), { rootMargin: '600px' }).observe(document.getElementById('more'));
+  paintMine();
   showMore();
   updateCount();
 }
@@ -80,10 +122,10 @@ function showMore() {
 function updateCount() {
   const el = document.getElementById('count');
   if (!el) return;
-  el.textContent = photos.length ? `${photos.length} ảnh` : 'Chưa có ảnh nào';
-  if (!photos.length && !document.getElementById('wait')) {
+  el.textContent = all.length ? `${all.length} ảnh` : 'Chưa có ảnh nào';
+  if (!all.length && !document.getElementById('wait')) {
     document.getElementById('grid').insertAdjacentHTML('afterend', '<p class="empty muted" id="wait">Ảnh đang được chụp và xử lý. Bạn cứ để trang này mở, ảnh sẽ tự hiện lên.</p>');
-  } else if (photos.length) {
+  } else if (all.length) {
     const w = document.getElementById('wait');
     if (w) w.remove();
   }
@@ -98,7 +140,6 @@ function insertPending() {
   pending = [];
   const pill = document.getElementById('pill');
   if (pill) pill.remove();
-  updateCount();
 }
 function showPill() {
   let pill = document.getElementById('pill');
@@ -111,27 +152,32 @@ function showPill() {
   }
   pill.textContent = `Xem ${pending.length} ảnh mới`;
 }
+function redraw() {
+  const keepShown = Math.max(shown, PAGE);
+  photos = mine ? all.filter((p) => mine.has(p.id)) : all;
+  pending = [];
+  const pill = document.getElementById('pill');
+  if (pill) pill.remove();
+  if (viewing >= 0) closeViewer();
+  render();
+  while (shown < Math.min(keepShown, photos.length)) showMore();
+}
 async function refresh() {
-  if (document.hidden || !album) return;
+  if (document.hidden || !album || album.expired) return;
   let next;
   try { next = await load(); } catch (e) { return; }
   if (next.updated === album.updated) return;
+  if (next.expired) { album = next; return message(...EXPIRED); }
   const list = sorted(next.photos), keep = new Set(list.map((p) => p.id));
-  const have = new Set(photos.concat(pending).map((p) => p.id));
-  const removed = photos.some((p) => !keep.has(p.id));
-  const logoChanged = next.logo !== album.logo || next.name !== album.name || next.date !== album.date;
-  album = next;
-  if (removed || logoChanged) {
-    // có ảnh bị ẩn/xoá hoặc đổi thông tin: vẽ lại cho chắc
-    const keepShown = Math.max(shown, PAGE);
-    photos = list; pending = [];
-    if (viewing >= 0) closeViewer();
-    render();
-    while (shown < Math.min(keepShown, photos.length)) showMore();
-    return;
-  }
+  const have = new Set(all.map((p) => p.id));
+  const removed = all.some((p) => !keep.has(p.id));
+  const changed = ['logo', 'name', 'date', 'faces', 'share'].some((k) => next[k] !== album[k]);
   const fresh = list.filter((p) => !have.has(p.id));
-  if (!fresh.length) return;
+  album = next;
+  all = list;
+  if (removed || changed) return redraw();   // có ảnh bị ẩn/xoá hoặc đổi thông tin: vẽ lại cho chắc
+  updateCount();
+  if (!fresh.length || mine) return;         // đang lọc "ảnh có tôi" thì không chèn ảnh lạ vào
   pending = fresh.concat(pending).sort((a, b) => b.shot - a.shot);
   if (window.scrollY < 200 && viewing < 0) insertPending(); else showPill();
 }
@@ -150,12 +196,13 @@ function openViewer(i) {
     v.innerHTML = `<div class="stage"><img id="vimg" alt="Ảnh sự kiện"></div>
       <button class="nav prev" aria-label="Ảnh trước">‹</button><button class="nav next" aria-label="Ảnh sau">›</button>
       <button class="x" aria-label="Đóng">✕</button>
-      <div class="bar"><span class="count" id="vcount"></span><button class="btn primary" id="vsave">Lưu ảnh</button></div>`;
+      <div class="bar"><span class="count" id="vcount"></span><button class="btn" id="vshare">Chia sẻ</button><button class="btn primary" id="vsave">Lưu ảnh</button></div>`;
     document.body.appendChild(v);
     v.querySelector('.x').addEventListener('click', closeViewer);
     v.querySelector('.prev').addEventListener('click', () => step(-1));
     v.querySelector('.next').addEventListener('click', () => step(1));
     v.querySelector('#vsave').addEventListener('click', save);
+    v.querySelector('#vshare').addEventListener('click', share);
     let sx = null, sy = null;
     const st = v.querySelector('.stage');
     st.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
@@ -178,7 +225,8 @@ function showPhoto() {
   const url = `${base}f/${p.id}.jpg`;
   document.getElementById('vimg').src = url;
   document.getElementById('vcount').textContent = `${viewing + 1} / ${photos.length}`;
-  // tải sẵn file để nút "Lưu ảnh" mở được bảng chia sẻ ngay khi chạm (iPhone yêu cầu vậy)
+  track('view', p.id);
+  // tải sẵn file để nút "Lưu ảnh" / "Chia sẻ" mở được bảng chia sẻ ngay khi chạm (iPhone yêu cầu vậy)
   ready = { id: p.id, file: null };
   fetch(url).then((r) => r.blob()).then((b) => {
     if (ready.id === p.id) ready.file = new File([b], fileName(p), { type: 'image/jpeg' });
@@ -201,11 +249,12 @@ function closeViewer(fromPop) {
   if (fromPop !== true && history.state && history.state.viewer) history.back();
   if (pending.length && window.scrollY < 200) insertPending();
 }
+const canShareFile = (p) => ready.file && ready.id === p.id && navigator.canShare && navigator.canShare({ files: [ready.file] });
 async function save() {
   const p = photos[viewing];
   if (!p) return;
-  const touch = matchMedia('(hover: none)').matches;
-  if (touch && ready.file && ready.id === p.id && navigator.canShare && navigator.canShare({ files: [ready.file] })) {
+  track('save', p.id);
+  if (matchMedia('(hover: none)').matches && canShareFile(p)) {
     try { await navigator.share({ files: [ready.file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
@@ -215,13 +264,87 @@ async function save() {
   a.click();
   a.remove();
 }
+async function share() {
+  const p = photos[viewing];
+  if (!p) return;
+  const text = [album.share, albumLink()].filter(Boolean).join(' ');
+  try {
+    if (canShareFile(p)) await navigator.share({ files: [ready.file], text });
+    else if (navigator.share) await navigator.share({ title: album.name, text: album.share || album.name, url: albumLink() });
+    else { await navigator.clipboard.writeText(text); toast('Đã sao chép câu chia sẻ và đường dẫn album. Dán vào bài đăng của bạn.'); }
+    track('share', p.id);
+  } catch (e) {
+    if (!e || e.name !== 'AbortError') toast(`Không mở được chia sẻ. Đường dẫn album: ${albumLink()}`, 8000);
+  }
+}
 window.addEventListener('popstate', () => closeViewer(true));
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('sheet')) return closeFind();
   if (viewing < 0) return;
   if (e.key === 'Escape') closeViewer();
   else if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
 });
+
+// ---------- tìm ảnh có tôi (selfie) ----------
+function paintMine() {
+  const bar = document.getElementById('mine');
+  if (!bar) return;
+  bar.hidden = !mine;
+  if (mine) document.getElementById('mine-text').textContent = `${photos.length} ảnh có bạn`;
+}
+function setMine(ids) {
+  mine = ids;
+  redraw();
+  window.scrollTo({ top: 0 });
+}
+function closeFind() {
+  const s = document.getElementById('sheet');
+  if (s) s.remove();
+}
+function openFind() {
+  closeFind();
+  const s = document.createElement('div');
+  s.id = 'sheet';
+  s.className = 'sheet';
+  s.setAttribute('role', 'dialog');
+  s.setAttribute('aria-label', 'Tìm ảnh có tôi');
+  s.innerHTML = `<div class="sheet-box">
+    <h2>Tìm ảnh có bạn</h2>
+    <p>Chụp một ảnh selfie rõ mặt. Ảnh selfie chỉ được xử lý ngay trên điện thoại của bạn để so với ảnh sự kiện, không được lưu lại.</p>
+    <div class="row" style="margin-top:16px">
+      <label class="btn primary" for="selfie-cam">Chụp selfie</label><input type="file" id="selfie-cam" accept="image/*" capture="user" hidden>
+      <label class="btn" for="selfie-file">Chọn ảnh có sẵn</label><input type="file" id="selfie-file" accept="image/*" hidden>
+      <button class="btn" id="sheet-x">Đóng</button>
+    </div>
+    <p class="note" id="find-state" role="status"></p></div>`;
+  document.body.appendChild(s);
+  s.querySelector('#sheet-x').addEventListener('click', closeFind);
+  s.addEventListener('click', (e) => e.target === s && closeFind());
+  for (const id of ['selfie-cam', 'selfie-file']) s.querySelector(`#${id}`).addEventListener('change', (e) => e.target.files[0] && findMe(e.target.files[0]));
+}
+async function findMe(file) {
+  const say = (t) => { const el = document.getElementById('find-state'); if (el) el.textContent = t; };
+  try {
+    say('Đang tải bộ nhận diện (khoảng 8 MB, chỉ tải lần đầu)…');
+    const fid = await import(`${ROOT}assets/faceid.js?v=3`);
+    await fid.loadRecognizer(true);
+    say('Đang tìm khuôn mặt trong ảnh selfie…');
+    const d = await fid.descriptorFromSelfie(file);
+    if (!d) return say('Không thấy khuôn mặt trong ảnh. Bạn chụp lại rõ mặt, đủ sáng, nhìn thẳng nhé.');
+    say('Đang tìm trong album…');
+    const r = await fetch(`${ROOT}api/index.php?a=find&e=${code}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ d: Array.from(d) }) });
+    const j = await r.json();
+    if (!j.ok) return say(j.error || 'Chưa tìm được, bạn thử lại sau.');
+    track('find');
+    const ids = new Set(j.ids.filter((id) => all.some((p) => p.id === id)));
+    if (!ids.size) return say('Chưa thấy ảnh nào có bạn. Ảnh mới vẫn đang được đưa lên, bạn thử lại sau ít phút.');
+    closeFind();
+    setMine(ids);
+  } catch (e) {
+    say('Điện thoại chưa chạy được phần nhận diện. Bạn thử lại, hoặc xem toàn bộ album.');
+  }
+}
 
 // ---------- khởi động ----------
 (async function start() {
@@ -233,8 +356,11 @@ window.addEventListener('keydown', (e) => {
   } catch (e) {
     return message('Không tìm thấy album này', 'Đường dẫn có thể đã sai hoặc album đã được gỡ. Bạn thử quét lại mã QR tại sự kiện.');
   }
-  photos = sorted(album.photos);
+  if (album.expired) return message(...EXPIRED);
+  all = sorted(album.photos);
+  photos = all;
   render();
+  track('open');
   setInterval(refresh, 20000);
   document.addEventListener('visibilitychange', () => !document.hidden && refresh());
 })();

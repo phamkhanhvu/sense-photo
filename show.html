@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Màn hình trình chiếu | Sense AI Photo</title>
+<link rel="stylesheet" href="assets/app.css?v=3">
+<style>
+  html, body { height: 100%; overflow: hidden; background: #000; }
+  #bg { position: fixed; inset: -6%; background: center / cover no-repeat; filter: blur(46px) brightness(.38); transition: background-image 1.2s; }
+  .slide { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 1.2s ease; }
+  .slide.on { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .slide, #bg { transition: none; } }
+  #card { position: fixed; right: 3vh; bottom: 3vh; display: flex; align-items: center; gap: 2vh; background: rgba(255, 255, 255, .96); color: #0a1428; border-radius: 2.2vh; padding: 1.8vh 2.4vh 1.8vh 1.8vh; box-shadow: 0 1vh 5vh rgba(0, 0, 0, .5); max-width: 46vw; }
+  #card img { width: 17vh; height: 17vh; image-rendering: pixelated; }
+  #card strong { display: block; font: 800 2.6vh/1.2 var(--head); }
+  #card span { display: block; margin-top: .8vh; font-size: 2.1vh; color: #118847; font-weight: 600; }
+  #new { position: fixed; left: 3vh; top: 3vh; background: var(--orange); color: #fff; font: 800 2.4vh var(--head); padding: 1vh 2vh; border-radius: 99px; opacity: 0; transition: opacity .5s; }
+  #new.on { opacity: 1; }
+  #tools { position: fixed; left: 3vh; bottom: 3vh; display: flex; gap: 10px; transition: opacity .4s; }
+  body.idle #tools { opacity: 0; pointer-events: none; }
+  body.idle { cursor: none; }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 8vw; font: 800 4.4vh/1.3 var(--head); color: var(--ink); }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<img class="slide" id="s0" alt=""><img class="slide" id="s1" alt="">
+<div id="new">Ảnh mới</div>
+<p id="msg">Đang tải ảnh…</p>
+<aside id="card" hidden><img id="qr" alt="Mã QR mở album"><div><strong id="name"></strong><span>Quét mã để nhận ảnh của bạn</span></div></aside>
+<div id="tools"><button class="btn" id="fs">Toàn màn hình</button></div>
+<script src="assets/vendor/qrcode.js"></script>
+<script type="module">
+// Màn hình trình chiếu: mở trên máy nối LED/máy chiếu. Ảnh mới được chiếu trước, sau đó quay vòng cả album.
+const ROOT = new URL('./', location.href).href.split(/[?#]/)[0];
+const q = new URLSearchParams(location.search);
+const code = (q.get('e') || '').toLowerCase(), slug = (q.get('s') || '').toLowerCase();
+const okCode = /^[a-z0-9]{8}$/.test(code), okSlug = /^[a-z0-9][a-z0-9-]{0,60}$/.test(slug);
+const src = okCode ? `${ROOT}data/e/${code}/album.json` : `${ROOT}data/s/${slug}.json`;
+const HOLD = Math.max(3, Math.min(30, +q.get('t') || 6)) * 1000;   // ?t=8 để mỗi ảnh hiện 8 giây
+const $ = (id) => document.getElementById(id);
+let album = null, base = '', ids = [], fresh = [], order = [], at = 0, layer = 0, updated = 0, timer = null;
+
+const say = (t) => { $('msg').textContent = t; $('msg').hidden = !t; };
+async function load() {
+  const r = await fetch(src, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function apply(j, first) {
+  album = j;
+  base = `${ROOT}data/e/${j.code || code}/`;
+  const now = j.photos.slice().sort((a, b) => a[3] - b[3]).map((p) => p[0]), had = new Set(ids);
+  if (!first) for (const id of now) if (!had.has(id)) fresh.push(id);   // ảnh vừa lên: chiếu trước
+  ids = now;
+  const keep = new Set(ids);
+  fresh = fresh.filter((id) => keep.has(id));
+  order = order.filter((id) => keep.has(id));
+  updated = j.updated;
+  if (first) {
+    $('name').textContent = j.name;
+    const link = j.slug ? (q.get('plain') ? `${ROOT}?s=${j.slug}` : `${ROOT}${j.slug}`) : `${ROOT}?e=${j.code || code}`;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(link);
+    qr.make();
+    $('qr').src = qr.createDataURL(8, 0);
+    $('card').hidden = false;
+    document.title = `${j.name} | Trình chiếu`;
+  }
+}
+function pick() {
+  if (fresh.length) return { id: fresh.shift(), isNew: true };
+  if (!ids.length) return null;
+  if (at >= order.length) { order = shuffle(ids.slice()); at = 0; }
+  return { id: order[at++], isNew: false };
+}
+function next() {
+  clearTimeout(timer);
+  const p = pick();
+  if (!p) { say(album && album.expired ? 'Album này đã hết hạn lưu.' : 'Ảnh sẽ hiện ở đây ngay khi có ảnh đầu tiên.'); timer = setTimeout(next, 3000); return; }
+  const img = new Image();
+  img.onload = () => {
+    say('');
+    const el = $(`s${layer ^= 1}`), other = $(`s${layer ^ 1}`);
+    el.src = img.src;
+    el.classList.add('on');
+    other.classList.remove('on');
+    $('bg').style.backgroundImage = `url("${base}t/${p.id}.jpg")`;
+    $('new').classList.toggle('on', p.isNew);
+    timer = setTimeout(next, HOLD);
+  };
+  img.onerror = () => { timer = setTimeout(next, 400); };
+  img.src = `${base}f/${p.id}.jpg`;
+}
+async function poll() {
+  try { const j = await load(); if (j.updated !== updated) apply(j, false); } catch (e) { /* mất mạng: chiếu tiếp ảnh đang có */ }
+}
+
+$('fs').addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {})));
+document.addEventListener('fullscreenchange', () => { $('fs').textContent = document.fullscreenElement ? 'Thoát toàn màn hình' : 'Toàn màn hình'; });
+let idle = null;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 3000); };
+['mousemove', 'keydown', 'touchstart'].forEach((e) => window.addEventListener(e, wake));
+wake();
+const keepAwake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+document.addEventListener('visibilitychange', () => !document.hidden && keepAwake());
+keepAwake();
+
+(async () => {
+  if (!okCode && !okSlug) return say('Mở trang này từ nút "Màn hình trình chiếu" trong trạm xử lý ảnh.');
+  try { apply(await load(), true); } catch (e) { return say('Không tìm thấy album của sự kiện này.'); }
+  next();
+  setInterval(poll, 10000);
+})();
+</script>
+</body>
+</html>

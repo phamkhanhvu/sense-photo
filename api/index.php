@@ -5,13 +5,15 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
+const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 define('DATA', dirname(__DIR__) . '/data');
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
+date_default_timezone_set('Asia/Ho_Chi_Minh');
 
 // ---------- tiện ích ----------
 function out(array $d, int $code = 200): void
@@ -184,7 +186,8 @@ function photos(string $code): array
 function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2560,
-        'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100];
+        'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
+        'faces' => false, 'share' => '', 'keepDays' => 30];
 }
 function clean_settings($in): array
 {
@@ -200,6 +203,11 @@ function clean_settings($in): array
     $s['logoPos'] = in_array($pos, ['br', 'bl', 'tr', 'tl'], true) ? $pos : 'br';
     $s['logoScale'] = max(5, min(40, (int) ($in['logoScale'] ?? 14)));
     $s['logoOpacity'] = max(20, min(100, (int) ($in['logoOpacity'] ?? 100)));
+    $s['faces'] = !empty($in['faces']);
+    $share = trim((string) preg_replace('/\s+/u', ' ', (string) ($in['share'] ?? '')));
+    $s['share'] = function_exists('mb_substr') ? mb_substr($share, 0, 200, 'UTF-8') : substr($share, 0, 200);
+    $kd = (int) ($in['keepDays'] ?? 30);
+    $s['keepDays'] = in_array($kd, [0, 7, 30, 90], true) ? $kd : 30;
     return $s;
 }
 /** album.json là file tĩnh khách đọc trực tiếp, nên xem album không tốn PHP. */
@@ -208,14 +216,17 @@ function rebuild_album(array $ev, array $photos): void
     $list = [];
     foreach ($photos as $ph) {
         if (!empty($ph['hidden'])) continue;
-        $list[] = [$ph['id'], $ph['w'], $ph['h'], $ph['shot']];
+        $list[] = [(string) $ph['id'], $ph['w'], $ph['h'], $ph['shot']];
     }
     ensure_dir(ev_dir($ev['code']));
+    $st = clean_settings($ev['settings'] ?? null);
     $doc = [
         'v' => 1, 'code' => $ev['code'], 'slug' => (string) ($ev['slug'] ?? ''),
         'name' => $ev['name'], 'date' => $ev['date'], 'logo' => (int) ($ev['logo'] ?? 0),
+        'faces' => $st['faces'], 'share' => $st['share'],
         'updated' => (int) round(microtime(true) * 1000), 'photos' => $list,
     ];
+    if (!empty($ev['expired'])) { $doc['expired'] = true; $doc['photos'] = []; $doc['faces'] = false; }
     wr(ev_dir($ev['code']) . '/album.json', $doc, false);
     // bản theo tên sự kiện, phục vụ đường dẫn /photo/<ten-su-kien>
     if (!empty($ev['slug'])) {
@@ -223,13 +234,52 @@ function rebuild_album(array $ev, array $photos): void
         wr(DATA . '/s/' . $ev['slug'] . '.json', $doc, false);
     }
 }
+/** Thời điểm ảnh của sự kiện sẽ tự bị xoá khỏi hosting (0 = không tự xoá). Tính từ lần hoạt động gần nhất. */
+function event_expires(array $ev, array $photos): int
+{
+    $kd = clean_settings($ev['settings'] ?? null)['keepDays'];
+    if (!$kd || !empty($ev['expired'])) return 0;
+    $last = max((int) strtotime($ev['date'] . ' 23:59:59'), (int) $ev['created']);
+    foreach ($photos as $ph) $last = max($last, (int) ($ph['up'] ?? 0));
+    return $last + $kd * 86400;
+}
+/** Xoá ảnh của các sự kiện đã quá hạn lưu. Người gọi phải đang giữ khoá. */
+function cleanup_expired(): void
+{
+    $all = events();
+    $changed = false;
+    foreach ($all as $k => $ev) {
+        $code = (string) $ev['code'];
+        $ph = photos($code);
+        $exp = event_expires($ev, $ph);
+        if (!$exp || $exp > time()) continue;
+        $dir = ev_dir($code);
+        rrmdir("$dir/f"); rrmdir("$dir/t");
+        @unlink("$dir/faces.php"); @unlink("$dir/photos.php");
+        $all[$k]['expired'] = time();
+        $all[$k]['expiredCount'] = count($ph);
+        rebuild_album($all[$k], []);
+        $changed = true;
+    }
+    if ($changed) wr(DATA . '/events.php', $all);
+}
+function maybe_cleanup(): void
+{
+    $mark = DATA . '/.cleanup';
+    if (is_file($mark) && filemtime($mark) > time() - 3600) return;
+    $lk = lock();
+    @touch($mark);
+    cleanup_expired();
+}
 function public_event(array $ev, array $photos): array
 {
     $bytes = 0; $hidden = 0;
     foreach ($photos as $ph) { $bytes += (int) ($ph['b'] ?? 0); if (!empty($ph['hidden'])) $hidden++; }
     return ['code' => $ev['code'], 'slug' => (string) ($ev['slug'] ?? ''), 'name' => $ev['name'], 'date' => $ev['date'], 'created' => $ev['created'],
-        'logo' => (int) ($ev['logo'] ?? 0), 'settings' => clean_settings($ev['settings'] ?? null),
-        'count' => count($photos), 'hidden' => $hidden, 'bytes' => $bytes];
+        'logo' => (int) ($ev['logo'] ?? 0), 'frameL' => (int) ($ev['frameL'] ?? 0), 'frameP' => (int) ($ev['frameP'] ?? 0),
+        'settings' => clean_settings($ev['settings'] ?? null),
+        'count' => count($photos), 'hidden' => $hidden, 'bytes' => $bytes,
+        'expires' => event_expires($ev, $photos), 'expired' => (int) ($ev['expired'] ?? 0), 'expiredCount' => (int) ($ev['expiredCount'] ?? 0)];
 }
 function rrmdir(string $d): void
 {
@@ -299,6 +349,8 @@ switch ($a) {
 
     case 'events':
         need_admin();
+        $lk = lock();
+        cleanup_expired();
         $list = []; $total = 0;
         foreach (events() as $ev) {
             $pe = public_event($ev, photos($ev['code']));
@@ -373,9 +425,13 @@ switch ($a) {
         need_event_access($ev);
         $lk = lock();
         $all = events();
-        $all[$ev['code']]['settings'] = clean_settings(p('settings', null));
+        $new = clean_settings(p('settings', null));
+        // chỉ quản trị mới đổi được thời hạn tự xoá ảnh
+        if (!is_admin()) $new['keepDays'] = clean_settings($ev['settings'] ?? null)['keepDays'];
+        $all[$ev['code']]['settings'] = $new;
         wr(DATA . '/events.php', $all);
-        out(['ok' => true, 'settings' => $all[$ev['code']]['settings']]);
+        rebuild_album($all[$ev['code']], photos($ev['code']));
+        out(['ok' => true, 'settings' => $new]);
 
     case 'logo':
         need_post();
@@ -385,25 +441,31 @@ switch ($a) {
         $all = events();
         $dir = ev_dir($ev['code']);
         ensure_dir($dir);
+        // kind: logo | framel (khung ảnh ngang) | framep (khung ảnh dọc)
+        $kinds = ['logo' => ['logo.png', 'logo', 3], 'framel' => ['frame-l.png', 'frameL', 12], 'framep' => ['frame-p.png', 'frameP', 12]];
+        $kind = (string) p('kind', 'logo');
+        if (!isset($kinds[$kind])) fail('Loại hình không hợp lệ.');
+        list($fname, $field, $maxMb) = $kinds[$kind];
         if (p('remove') === '1') {
-            @unlink($dir . '/logo.png');
-            $all[$ev['code']]['logo'] = 0;
+            @unlink("$dir/$fname");
+            $all[$ev['code']][$field] = 0;
         } else {
             $f = $_FILES['logo'] ?? null;
             if ($e = upload_error($f)) fail($e);
             $info = @getimagesize($f['tmp_name']);
-            if (!$info || $info[2] !== IMAGETYPE_PNG || $f['size'] > 3 * 1048576) fail('Logo phải là ảnh PNG dưới 3 MB.');
-            if (!move_uploaded_file($f['tmp_name'], $dir . '/logo.png')) fail('Không lưu được logo.', 500);
-            $all[$ev['code']]['logo'] = time();
+            if (!$info || $info[2] !== IMAGETYPE_PNG || $f['size'] > $maxMb * 1048576) fail("Hình phải là ảnh PNG dưới $maxMb MB.");
+            if (!move_uploaded_file($f['tmp_name'], "$dir/$fname")) fail('Không lưu được hình.', 500);
+            $all[$ev['code']][$field] = time();
         }
         wr(DATA . '/events.php', $all);
         rebuild_album($all[$ev['code']], photos($ev['code']));
-        out(['ok' => true, 'logo' => $all[$ev['code']]['logo']]);
+        out(['ok' => true, 'field' => $field, 'v' => $all[$ev['code']][$field]]);
 
     case 'upload':
         need_post();
         $ev = get_event();
         need_event_access($ev);
+        if (!empty($ev['expired'])) fail('Sự kiện này đã hết hạn lưu, ảnh đã được xoá. Hãy tạo sự kiện mới.', 410);
         $f = $_FILES['photo'] ?? null;
         $t = $_FILES['thumb'] ?? null;
         if ($e = upload_error($f)) fail($e);
@@ -439,6 +501,19 @@ switch ($a) {
             'b' => (int) $f['size'] + (int) $t['size'], 'src' => $src,
             'name' => substr(basename((string) ($meta['name'] ?? '')), 0, 120), 'flags' => $flags, 'hidden' => false];
         wr("$dir/photos.php", $list);
+        // đặc trưng khuôn mặt (128 byte mỗi mặt) để khách tìm ảnh bằng selfie; chỉ lưu khi sự kiện bật tính năng này
+        if (clean_settings($ev['settings'] ?? null)['faces']) {
+            $fd = [];
+            foreach ((array) ($meta['fd'] ?? []) as $b) {
+                if (is_string($b) && strlen($b) < 200 && strlen((string) base64_decode($b, true)) === 128) $fd[] = $b;
+                if (count($fd) >= 40) break;
+            }
+            if ($fd) {
+                $faces = rd("$dir/faces.php", []);
+                $faces[$id] = $fd;
+                wr("$dir/faces.php", $faces);
+            }
+        }
         rebuild_album($ev, $list);
         out(['ok' => true, 'id' => $id]);
 
@@ -461,6 +536,8 @@ switch ($a) {
                 @unlink("$dir/f/$id.jpg");
                 @unlink("$dir/t/$id.jpg");
                 array_splice($list, $i, 1);
+                $faces = rd("$dir/faces.php", []);
+                if (isset($faces[$id])) { unset($faces[$id]); wr("$dir/faces.php", $faces); }
             } else {
                 $list[$i]['hidden'] = !empty(p('hidden'));
             }
@@ -470,6 +547,121 @@ switch ($a) {
         wr("$dir/photos.php", $list);
         rebuild_album($ev, $list);
         out(['ok' => true]);
+
+    case 'find': // khách gửi đặc trưng khuôn mặt từ ảnh selfie; dữ liệu khuôn mặt của album không rời máy chủ
+        need_post();
+        $ev = get_event();
+        if (!clean_settings($ev['settings'] ?? null)['faces'] || !empty($ev['expired'])) fail('Sự kiện này chưa bật tìm ảnh bằng selfie.', 403);
+        $d = p('d', null);
+        if (!is_array($d) || count($d) !== 128) fail('Dữ liệu khuôn mặt không hợp lệ.');
+        $qv = [];
+        foreach ($d as $v) {
+            if (!is_numeric($v)) fail('Dữ liệu khuôn mặt không hợp lệ.');
+            $qv[] = max(-127, min(127, (int) round(((float) $v) * 200)));
+        }
+        $hidden = [];
+        foreach (photos($ev['code']) as $ph) { if (!empty($ph['hidden'])) $hidden[(string) $ph['id']] = 1; }
+        $faces = rd(ev_dir($ev['code']) . '/faces.php', []);
+        $limit = (FACE_T * 200) * (FACE_T * 200);
+        $hits = [];
+        foreach ($faces as $id => $list) {
+            $id = (string) $id;
+            if (isset($hidden[$id])) continue;
+            $best = PHP_INT_MAX;
+            foreach ($list as $b) {
+                $a = unpack('c128', (string) base64_decode($b));
+                $sum = 0;
+                for ($i = 0; $i < 128; $i++) {
+                    $t = $a[$i + 1] - $qv[$i];
+                    $sum += $t * $t;
+                    if ($sum > $limit) break;
+                }
+                if ($sum < $best) $best = $sum;
+            }
+            if ($best <= $limit) $hits[] = [$id, round(sqrt($best) / 200, 3)];
+        }
+        usort($hits, function ($x, $y) { return $x[1] <=> $y[1]; });
+        out(['ok' => true, 'ids' => array_column($hits, 0), 'dist' => array_column($hits, 1), 'photosWithFaces' => count($faces)]);
+
+    case 'hit': // lượt mở album, xem, lưu, chia sẻ do trang album gửi gộp về
+        need_post();
+        $j = json_decode((string) file_get_contents('php://input'), true);
+        $code = is_array($j) ? ($j['e'] ?? '') : '';
+        if (!valid_code($code) || !is_dir(ev_dir($code))) out(['ok' => true]);
+        $n = [];
+        foreach (['open', 'view', 'save', 'share', 'find'] as $k) {
+            $v = (int) ($j['n'][$k] ?? 0);
+            if ($v > 0) $n[$k] = min($v, 500);
+        }
+        $pp = [];
+        foreach ((array) ($j['p'] ?? []) as $id => $arr) {
+            $id = (string) $id;
+            if (!valid_id($id) || !is_array($arr)) continue;
+            $pp[$id] = [min(50, max(0, (int) ($arr[0] ?? 0))), min(50, max(0, (int) ($arr[1] ?? 0))), min(50, max(0, (int) ($arr[2] ?? 0)))];
+            if (count($pp) >= 200) break;
+        }
+        $vis = substr((string) preg_replace('/[^a-z0-9]/', '', strtolower((string) ($j['v'] ?? ''))), 0, 16);
+        if ($n) {
+            $f = ev_dir($code) . '/hits.php';
+            if (!is_file($f)) file_put_contents($f, GUARD, LOCK_EX);
+            if (filesize($f) < 20 * 1048576) {
+                file_put_contents($f, json_encode(['t' => time(), 'v' => $vis, 'n' => $n, 'p' => (object) $pp]) . "\n", FILE_APPEND | LOCK_EX);
+            }
+        }
+        maybe_cleanup();
+        out(['ok' => true]);
+
+    case 'report':
+        $ev = get_event();
+        need_event_access($ev);
+        $ph = photos($ev['code']);
+        $tot = ['open' => 0, 'view' => 0, 'save' => 0, 'share' => 0, 'find' => 0];
+        $vis = []; $hours = []; $pp = [];
+        $f = ev_dir($ev['code']) . '/hits.php';
+        if (is_file($f) && ($h = fopen($f, 'r'))) {
+            fgets($h); // dòng chặn truy cập
+            while (($line = fgets($h)) !== false) {
+                $j = json_decode($line, true);
+                if (!is_array($j)) continue;
+                if (!empty($j['v'])) $vis[(string) $j['v']] = 1;
+                $hk = date('Y-m-d H', (int) ($j['t'] ?? 0));
+                foreach ($tot as $k => $_) {
+                    $c = (int) ($j['n'][$k] ?? 0);
+                    if (!$c) continue;
+                    $tot[$k] += $c;
+                    if (!isset($hours[$hk])) $hours[$hk] = ['open' => 0, 'view' => 0, 'save' => 0, 'share' => 0, 'find' => 0];
+                    $hours[$hk][$k] += $c;
+                }
+                foreach ((array) ($j['p'] ?? []) as $id => $a) {
+                    $id = (string) $id;
+                    if (!isset($pp[$id])) $pp[$id] = [0, 0, 0];
+                    for ($i = 0; $i < 3; $i++) $pp[$id][$i] += (int) ($a[$i] ?? 0);
+                }
+            }
+            fclose($h);
+        }
+        ksort($hours);
+        $hlist = [];
+        foreach ($hours as $hk => $c) $hlist[] = ['h' => (string) $hk] + $c;
+        $shown = []; $flag = ['blur' => 0, 'eyes' => 0]; $first = 0; $last = 0;
+        foreach ($ph as $x) {
+            if (empty($x['hidden'])) $shown[(string) $x['id']] = 1;
+            foreach ((array) ($x['flags'] ?? []) as $fl) { if (isset($flag[$fl])) $flag[$fl]++; }
+            $u = (int) ($x['up'] ?? 0);
+            if ($u && (!$first || $u < $first)) $first = $u;
+            if ($u > $last) $last = $u;
+        }
+        $top = [];
+        foreach ($pp as $id => $a) {
+            if (isset($shown[$id])) $top[] = ['id' => $id, 'view' => $a[0], 'save' => $a[1], 'share' => $a[2]];
+        }
+        usort($top, function ($x, $y) {
+            return [$y['save'] + $y['share'], $y['view']] <=> [$x['save'] + $x['share'], $x['view']];
+        });
+        $pe = public_event($ev, $ph);
+        unset($pe['settings']);
+        out(['ok' => true, 'event' => $pe, 'totals' => $tot, 'visitors' => count($vis), 'hours' => $hlist,
+            'top' => array_slice($top, 0, 12), 'flagged' => $flag, 'firstUp' => $first, 'lastUp' => $last, 'now' => time()]);
 
     default:
         fail('Không có chức năng này.', 404);

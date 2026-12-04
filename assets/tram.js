@@ -1,6 +1,7 @@
 // Trạm xử lý ảnh: mở trên Chrome ở máy tính tại sự kiện.
 // Theo dõi thư mục ảnh → lọc ảnh lỗi → chỉnh → chèn logo → đưa lên album cho khách.
-import { processImage, loadFaceModel, face } from './pipeline.js?v=1';
+import { processImage, loadFaceModel, face, loadFaceId, faceId } from './pipeline.js?v=3';
+import { ZipWriter } from './zip.js?v=3';
 
 const API = '../api/index.php';
 const app = document.getElementById('app');
@@ -17,7 +18,7 @@ const S = {
   status: null, event: null, key: null, pretty: false,
   items: new Map(), queue: [], working: false, upQueue: [], upActive: 0,
   serverPhotos: [], known: new Set(), rejected: new Set(), handled: new Set(), sizes: new Map(),
-  dir: null, timer: null, scanning: false, logo: null, tab: 'all', saveTimer: null,
+  dir: null, timer: null, scanning: false, logo: null, frameL: null, frameP: null, tab: 'all', saveTimer: null,
 };
 
 // ---------- gọi máy chủ ----------
@@ -75,6 +76,7 @@ async function probePretty() {
   } catch (e) { return false; }
 }
 const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const fmtDay = (ts) => { const d = new Date(ts * 1000); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
 const fmtMB = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`);
 const num = (n) => n.toLocaleString('vi-VN');
 function setTop(html) {
@@ -151,9 +153,10 @@ async function viewEvents() {
     <div class="ev-list">${data.events.length ? data.events.map((ev) => `
       <div class="card ev">
         <div class="info"><h3>${esc(ev.name)}</h3>
-          <p class="muted">${fmtDate(ev.date)}, ${num(ev.count)} ảnh, ${fmtMB(ev.bytes)}</p>
-          <p class="link" style="margin-top:2px">${esc(albumUrlOf(ev).replace(/^https?:\/\//, ''))}</p></div>
-        <button class="btn primary" data-open="${ev.code}">Mở trạm</button>
+          <p class="muted">${fmtDate(ev.date)}, ${ev.expired ? `đã hết hạn lưu, ${num(ev.expiredCount)} ảnh đã được xoá khỏi hosting` : `${num(ev.count)} ảnh, ${fmtMB(ev.bytes)}`}</p>
+          <p class="link" style="margin-top:2px">${esc(albumUrlOf(ev).replace(/^https?:\/\//, ''))}${ev.expires ? `. Ảnh tự xoá ngày ${fmtDay(ev.expires)}` : ''}</p></div>
+        ${ev.expired ? '' : `<button class="btn primary" data-open="${ev.code}">Mở trạm</button>`}
+        <a class="btn" href="report.html?e=${ev.code}" target="_blank" rel="noopener">Báo cáo</a>
         <a class="btn" href="${esc(albumUrlOf(ev))}" target="_blank" rel="noopener">Xem album</a>
         <button class="btn danger" data-del="${ev.code}">Xoá</button>
       </div>`).join('') : '<div class="blank">Chưa có sự kiện nào. Tạo sự kiện đầu tiên ở trên.</div>'}
@@ -189,7 +192,7 @@ async function onEventsClick(e) {
 // ---------- trạm của một sự kiện ----------
 function stopEvent() {
   if (S.timer) clearInterval(S.timer);
-  Object.assign(S, { event: null, items: new Map(), queue: [], upQueue: [], serverPhotos: [], known: new Set(), handled: new Set(), sizes: new Map(), dir: null, timer: null, logo: null, tab: 'all' });
+  Object.assign(S, { event: null, items: new Map(), queue: [], upQueue: [], serverPhotos: [], known: new Set(), handled: new Set(), sizes: new Map(), dir: null, timer: null, logo: null, frameL: null, frameP: null, tab: 'all' });
 }
 async function openEvent(code) {
   stopEvent();
@@ -207,10 +210,12 @@ async function openEvent(code) {
   try { S.rejected = new Set(JSON.parse(ls.get(`sp.rej.${code}`) || '[]')); } catch (e) { S.rejected = new Set(); }
   history.replaceState(null, '', `./?e=${code}`);
   renderEvent();
-  loadLogo();
+  for (const kind of Object.keys(ASSETS)) loadAsset(kind);
   loadFaceModel().then(paintFace);
+  if (S.event.settings.faces) loadFaceId().then(paintFace);
 }
 const albumUrl = () => albumUrlOf(S.event);
+const showUrl = () => new URL(`../show.html?${S.event.slug ? `s=${S.event.slug}` : `e=${S.event.code}`}${S.pretty ? '' : '&plain=1'}`, location.href).href;
 const dataUrl = (p) => `../data/e/${S.event.code}/${p}`;
 
 function renderEvent() {
@@ -241,6 +246,7 @@ function renderEvent() {
           <button role="tab" data-tab="all" aria-selected="true">Phiên này</button>
           <button role="tab" data-tab="review" aria-selected="false">Cần xem lại <span id="t-rev"></span></button>
           <button role="tab" data-tab="album" aria-selected="false">Trong album <span id="t-alb"></span></button>
+          <span style="flex:1"></span><button class="btn small" id="zip">Tải cả album (.zip)</button>
         </div>
         <div class="items" id="items"></div>
         <div class="items" id="album-items" hidden></div>
@@ -251,6 +257,8 @@ function renderEvent() {
           <div class="qr"><img id="qr" alt="Mã QR mở album"></div>
           <p class="link" id="alb-link">${esc(albumUrl())}</p>
           <div class="row" style="margin-top:12px"><button class="btn small" id="copy">Sao chép đường dẫn</button><button class="btn small" id="print">In mã QR</button></div>
+          <div class="row" style="margin-top:8px"><a class="btn small" href="${esc(showUrl())}" target="_blank" rel="noopener">Màn hình trình chiếu</a><a class="btn small" href="report.html?e=${ev.code}" target="_blank" rel="noopener">Báo cáo</a></div>
+          <p class="note">Màn hình trình chiếu: mở trên máy nối LED hoặc máy chiếu, ảnh mới tự chạy kèm mã QR.</p>
         </div>
         <div class="card"><h2>Cách chỉnh ảnh</h2>
           <label class="set"><span>Mịn da</span><select id="s-retouch">${opt(0, s.retouch, 'Tắt')}${opt(1, s.retouch, 'Nhẹ')}${opt(2, s.retouch, 'Vừa')}${opt(3, s.retouch, 'Mạnh')}</select></label>
@@ -259,6 +267,18 @@ function renderEvent() {
           <label class="set check"><input type="checkbox" id="s-eyes"${s.eyes ? ' checked' : ''}> Giữ lại ảnh có người nhắm mắt</label>
           <label class="set"><span>Cạnh dài của ảnh xuất</span><select id="s-edge">${opt(2048, s.edge, '2048 px (nhẹ, tải nhanh)')}${opt(2560, s.edge, '2560 px')}${opt(3200, s.edge, '3200 px (nét hơn, nặng hơn)')}</select></label>
           <p class="note">Ảnh bị giữ lại nằm ở mục "Cần xem lại", không tự lên album và không bị xoá. Thay đổi ở đây áp dụng cho ảnh xử lý từ lúc này.</p>
+        </div>
+        <div class="card"><h2>Cho khách</h2>
+          <label class="set check"><input type="checkbox" id="s-faces"${s.faces ? ' checked' : ''}> Cho khách tìm ảnh bằng selfie</label>
+          <p class="note">Khi bật, trạm lưu đặc trưng khuôn mặt của ảnh xử lý từ lúc này để khách bấm "Tìm ảnh có tôi". Nên thông báo việc này cho khách tại sự kiện.</p>
+          <label class="set"><span>Câu chia sẻ kèm ảnh (hashtag, tên chương trình)</span><input type="text" id="s-share" maxlength="200" value="${esc(s.share || '')}" placeholder="#TenSuKien #SenseGroup" style="width:100%"></label>
+          ${S.status.admin ? `<label class="set"><span>Tự xoá ảnh khỏi hosting</span><select id="s-keepDays">${opt(0, s.keepDays, 'Không tự xoá')}${opt(7, s.keepDays, 'Sau 7 ngày')}${opt(30, s.keepDays, 'Sau 30 ngày')}${opt(90, s.keepDays, 'Sau 90 ngày')}</select></label>
+          <p class="note">Tính từ lần cuối có ảnh mới. Hết hạn thì ảnh trên hosting bị xoá hẳn, nên hãy tải cả album về trước.</p>` : ''}
+        </div>
+        <div class="card"><h2>Khung ảnh nhà tài trợ</h2>
+          <p class="note">Khung là hình PNG nền trong suốt, phủ kín lên ảnh. Ảnh ngang dùng khung ngang (tỉ lệ 3:2, ví dụ 3000 x 2000 px), ảnh dọc dùng khung dọc (2000 x 3000 px). Thiếu khung nào thì ảnh chiều đó không có khung.</p>
+          <div class="logo-box"><div class="prev" id="framel-prev"></div><label class="btn small" for="framel-file">Chọn khung ngang</label><input type="file" id="framel-file" accept="image/png" hidden><button class="btn small danger" id="framel-del" hidden>Gỡ</button></div>
+          <div class="logo-box"><div class="prev" id="framep-prev"></div><label class="btn small" for="framep-file">Chọn khung dọc</label><input type="file" id="framep-file" accept="image/png" hidden><button class="btn small danger" id="framep-del" hidden>Gỡ</button></div>
         </div>
         <div class="card"><h2>Logo chèn lên ảnh</h2>
           <div class="logo-box"><div class="prev" id="logo-prev"></div>
@@ -293,8 +313,14 @@ function renderEvent() {
     $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, id === 'logoPos' ? e.target.value : +e.target.value));
   }
   for (const id of ['tone', 'eyes']) $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, e.target.checked));
-  $('#logo-file').addEventListener('change', uploadLogo);
-  $('#logo-del').addEventListener('click', (e) => confirmClick(e.currentTarget, 'Bấm lần nữa để gỡ', removeLogo));
+  $('#s-faces').addEventListener('change', (e) => { setSetting('faces', e.target.checked); if (e.target.checked) loadFaceId().then(paintFace); paintFace(); });
+  $('#s-share').addEventListener('change', (e) => setSetting('share', e.target.value.trim()));
+  if ($('#s-keepDays')) $('#s-keepDays').addEventListener('change', (e) => setSetting('keepDays', +e.target.value));
+  for (const kind of Object.keys(ASSETS)) {
+    $(`#${kind}-file`).addEventListener('change', (e) => uploadAsset(kind, e));
+    $(`#${kind}-del`).addEventListener('click', (e) => confirmClick(e.currentTarget, 'Bấm lần nữa để gỡ', () => removeAsset(kind)));
+  }
+  $('#zip').addEventListener('click', downloadAlbum);
   app.querySelector('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   $('#items').addEventListener('click', onItemClick);
   $('#album-items').addEventListener('click', onAlbumClick);
@@ -331,8 +357,19 @@ function paintFace() {
     idle: ['', 'Đang tải bộ nhận diện khuôn mặt…'],
     failed: ['bad', 'Không tải được bộ nhận diện khuôn mặt (kiểm tra mạng rồi tải lại trang). Ảnh vẫn được cân sáng, chèn logo và đưa lên album, nhưng chưa lọc nhắm mắt và chưa mịn da.'],
   };
+  const idMap = {
+    ready: ['ok', 'Tìm ảnh bằng selfie: đang lưu đặc trưng khuôn mặt cho ảnh mới.'],
+    loading: ['', 'Đang tải bộ nhận diện cho tìm ảnh bằng selfie…'],
+    idle: ['', 'Đang tải bộ nhận diện cho tìm ảnh bằng selfie…'],
+    failed: ['bad', 'Không tải được bộ nhận diện cho tìm ảnh bằng selfie. Ảnh vẫn lên album nhưng khách chưa tìm được ảnh mới bằng selfie.'],
+  };
   const [cls, text] = map[face.state] || map.idle;
-  el.innerHTML = `<span class="dot ${cls}"></span>${esc(text)}`;
+  let html = `<span class="dot ${cls}"></span>${esc(text)}`;
+  if (S.event && S.event.settings.faces) {
+    const [c2, t2] = idMap[faceId.state] || idMap.idle;
+    html += `<br><span class="dot ${c2}"></span>${esc(t2)}`;
+  }
+  el.innerHTML = html;
 }
 
 // ---------- cài đặt & logo ----------
@@ -343,48 +380,107 @@ function setSetting(k, v) {
     try { await api('settings', { e: S.event.code, json: { settings: S.event.settings } }); } catch (e) { toast(`Chưa lưu được cài đặt: ${e.message}`); }
   }, 500);
 }
-async function loadLogo() {
-  const prev = $('#logo-prev');
-  S.logo = null;
-  if (!S.event.logo) {
+const ASSETS = { logo: ['logo.png', 'logo'], framel: ['frame-l.png', 'frameL'], framep: ['frame-p.png', 'frameP'] };
+async function loadAsset(kind) {
+  const [file, field] = ASSETS[kind], prev = $(`#${kind}-prev`), del = $(`#${kind}-del`);
+  S[field] = null;
+  if (!S.event[field]) {
     if (prev) prev.innerHTML = '<span class="muted" style="font-size:12px">Chưa có</span>';
-    if ($('#logo-del')) $('#logo-del').hidden = true;
+    if (del) del.hidden = true;
     return;
   }
-  const url = `${dataUrl('logo.png')}?v=${S.event.logo}`;
+  const url = `${dataUrl(file)}?v=${S.event[field]}`;
   try {
-    S.logo = await createImageBitmap(await (await fetch(url)).blob());
-    if (prev) prev.innerHTML = `<img src="${url}" alt="Logo đang dùng">`;
-    if ($('#logo-del')) $('#logo-del').hidden = false;
-  } catch (e) { toast('Không tải được logo đã lưu.'); }
+    S[field] = await createImageBitmap(await (await fetch(url)).blob());
+    if (prev) prev.innerHTML = `<img src="${url}" alt="Hình đang dùng">`;
+    if (del) del.hidden = false;
+  } catch (e) { toast('Không tải được hình đã lưu.'); }
 }
-async function uploadLogo(e) {
+async function uploadAsset(kind, e) {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
   try {
     const bmp = await createImageBitmap(f);
-    const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, (kind === 'logo' ? 1200 : 3200) / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     const png = await new Promise((r) => c.toBlob(r, 'image/png'));
     const fd = new FormData();
-    fd.append('logo', png, 'logo.png');
+    fd.append('kind', kind);
+    fd.append('logo', png, 'hinh.png');
     const r = await api('logo', { e: S.event.code, form: fd });
-    S.event.logo = r.logo;
-    await loadLogo();
-    toast('Đã lưu logo. Ảnh xử lý từ lúc này sẽ có logo.');
-  } catch (err) { toast(`Không dùng được file logo này: ${err.message}`); }
+    S.event[r.field] = r.v;
+    await loadAsset(kind);
+    toast(kind === 'logo' ? 'Đã lưu logo. Ảnh xử lý từ lúc này sẽ có logo.' : 'Đã lưu khung. Ảnh xử lý từ lúc này sẽ có khung.');
+  } catch (err) { toast(`Không dùng được file này: ${err.message}`); }
 }
-async function removeLogo() {
+async function removeAsset(kind) {
   try {
     const fd = new FormData();
+    fd.append('kind', kind);
     fd.append('remove', '1');
     const r = await api('logo', { e: S.event.code, form: fd });
-    S.event.logo = r.logo;
-    await loadLogo();
+    S.event[r.field] = r.v;
+    await loadAsset(kind);
   } catch (err) { toast(err.message); }
+}
+
+// ---------- tải cả album về máy (zip không nén, ghi tuần tự) ----------
+async function downloadAlbum() {
+  const btn = $('#zip');
+  if (btn.dataset.busy) return;
+  const list = S.serverPhotos.filter((p) => !p.hidden).sort((a, b) => a.shot - b.shot);
+  if (!list.length) return toast('Album chưa có ảnh nào để tải.');
+  if (list.length > 60000) return toast('Album quá lớn để gói thành một file zip.');
+  const name = `${S.event.slug || S.event.code}.zip`;
+  let write = null, finish = null;
+  if (window.showSaveFilePicker) {
+    try {
+      const fh = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'File zip', accept: { 'application/zip': ['.zip'] } }] });
+      const ws = await fh.createWritable();
+      write = (u8) => ws.write(u8);
+      finish = () => ws.close();
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  if (!write) {
+    const parts = [];
+    write = async (u8) => { parts.push(u8); };
+    finish = async () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }));
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+  }
+  const old = btn.textContent, used = new Set(), zip = new ZipWriter(write);
+  btn.dataset.busy = '1';
+  let failed = 0;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      btn.textContent = `Đang gói ${i + 1}/${list.length}…`;
+      let fname = `${String(p.name || p.id).replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_')}.jpg`;
+      for (let n = 2; used.has(fname.toLowerCase()); n++) fname = fname.replace(/(-\d+)?\.jpg$/, `-${n}.jpg`);
+      used.add(fname.toLowerCase());
+      try {
+        const r = await fetch(dataUrl(`f/${p.id}.jpg`));
+        if (!r.ok) throw new Error(String(r.status));
+        await zip.add(fname, new Uint8Array(await r.arrayBuffer()), new Date(p.shot * 1000));
+      } catch (e) { failed++; }
+    }
+    await zip.finish();
+    await finish();
+    toast(failed ? `Đã gói xong, nhưng ${failed} ảnh không tải được.` : `Đã gói ${list.length} ảnh vào ${name}.`, 6000);
+  } catch (e) {
+    toast(`Không gói được album: ${e.message || e}`);
+  }
+  btn.textContent = old;
+  delete btn.dataset.busy;
 }
 
 // ---------- nhận ảnh ----------
@@ -460,7 +556,11 @@ async function pump() {
   it.status = 'working';
   paintItem(it);
   try {
-    const res = await processImage(it.file, S.event.settings, S.logo, maxBytes());
+    // chờ bộ nhận diện tải xong (hoặc báo lỗi) rồi mới xử lý, để ảnh đầu tiên cũng được lọc và mịn da
+    if (face.state === 'idle' || face.state === 'loading') { await loadFaceModel(); paintFace(); }
+    if (S.event && S.event.settings.faces && faceId.state !== 'ready' && faceId.state !== 'failed') { await loadFaceId(); paintFace(); }
+    if (!S.event || S.event.code !== code) return;
+    const res = await processImage(it.file, S.event.settings, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
     if (!S.event || S.event.code !== code) return;
     it.result = res;
     if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
@@ -496,7 +596,7 @@ async function uploadOne(it) {
     const fd = new FormData();
     fd.append('photo', it.result.blob, 'p.jpg');
     fd.append('thumb', it.result.thumb, 't.jpg');
-    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: Math.round(it.file.lastModified / 1000), flags: it.result.flags }));
+    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: Math.round(it.file.lastModified / 1000), flags: it.result.flags, fd: it.result.fd || [] }));
     try {
       const r = await api('upload', { e: code, form: fd });
       it.id = r.id;

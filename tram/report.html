@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Báo cáo ảnh sự kiện | Sense AI Photo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Montserrat:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #0a1428; --muted: #5b6679; --line: #e3e8ef; --soft: #f5f7fa; --green: #118847; --head: 'Montserrat', 'Segoe UI', system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 400 15px/1.5 'Inter', 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .stripe { height: 5px; background: linear-gradient(90deg, #118847 0 25%, #f26a21 25% 50%, #e60012 50% 75%, #0047ab 75% 100%); }
+  main { max-width: 920px; margin: 0 auto; padding: 28px 22px 60px; }
+  h1, h2 { font-family: var(--head); font-weight: 800; margin: 0; line-height: 1.2; }
+  h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); text-wrap: balance; }
+  h2 { font-size: 1.05rem; margin-top: 34px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .top { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  .btn { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: 600 14px 'Inter', sans-serif; color: var(--ink); cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  :focus-visible { outline: 3px solid #f26a21; outline-offset: 2px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
+  @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; break-inside: avoid; }
+  .tile .k { color: var(--muted); font-size: 14px; }
+  .tile .v { font: 800 2rem/1.15 var(--head); font-variant-numeric: tabular-nums; }
+  .lead { margin-top: 14px; }
+  .chart { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 18px 16px 12px; break-inside: avoid; }
+  .plot { display: flex; align-items: flex-end; gap: 2px; height: 180px; border-bottom: 1px solid #c6ceda; }
+  .col { flex: 1; max-width: 44px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+  .bar { width: 100%; background: var(--green); border-radius: 4px 4px 0 0; min-height: 0; }
+  .col:hover .bar, .col:focus-visible .bar { background: #0c6a37; }
+  .peak { position: absolute; font-size: 12px; font-weight: 600; white-space: nowrap; transform: translateY(-4px); }
+  .axis { display: flex; gap: 2px; margin-top: 6px; }
+  .axis span { flex: 1; max-width: 44px; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #tip { position: fixed; z-index: 9; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px; padding: 7px 10px; border-radius: 8px; max-width: 240px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 600; color: var(--muted); }
+  .tops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  @media (max-width: 640px) { .tops { grid-template-columns: repeat(2, 1fr); } }
+  .tops figure { margin: 0; break-inside: avoid; }
+  .tops img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 8px; background: var(--soft); display: block; }
+  .tops figcaption { font-size: 13px; margin-top: 5px; color: var(--muted); }
+  ul.facts { margin: 12px 0 0; padding-left: 20px; }
+  ul.facts li { margin: 4px 0; }
+  .foot { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .empty { margin-top: 14px; padding: 22px; background: var(--soft); border-radius: 12px; color: var(--muted); }
+  @media print { .noprint { display: none !important; } main { padding-top: 10px; } details[open] summary { display: none; } }
+</style>
+</head>
+<body>
+<div class="stripe"></div>
+<main id="app"><p class="muted">Đang tải báo cáo…</p></main>
+<div id="tip" hidden></div>
+<script type="module">
+const app = document.getElementById('app'), tip = document.getElementById('tip');
+const code = (new URLSearchParams(location.search).get('e') || '').toLowerCase();
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (n) => Number(n).toLocaleString('vi-VN');
+const dmy = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const ls = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const fail = (t, d) => { app.innerHTML = `<h1>${esc(t)}</h1><p class="muted" style="margin-top:10px">${esc(d)}</p>`; };
+
+(async () => {
+  if (!/^[a-z0-9]{8}$/.test(code)) return fail('Thiếu mã sự kiện', 'Mở báo cáo từ nút "Báo cáo" trong trạm xử lý ảnh.');
+  const headers = {};
+  if (ls('sp.token')) headers['X-Auth'] = ls('sp.token');
+  if (ls(`sp.key.${code}`)) headers['X-Key'] = ls(`sp.key.${code}`);
+  let d;
+  try { d = await (await fetch(`../api/index.php?a=report&e=${code}`, { headers })).json(); } catch (e) { return fail('Chưa tải được báo cáo', 'Kiểm tra mạng rồi tải lại trang.'); }
+  if (!d.ok) return fail('Chưa xem được báo cáo', `${d.error} Mở báo cáo từ trạm xử lý ảnh trên máy đã đăng nhập.`);
+  render(d);
+})();
+
+function render(d) {
+  const ev = d.event, t = d.totals, vis = d.visitors;
+  const per = (a) => (vis ? (a / vis).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) : '0');
+  document.title = `Báo cáo: ${ev.name}`;
+  const tiles = [
+    ['Ảnh trong album', ev.count - ev.hidden],
+    ['Khách đã mở album', vis],
+    ['Lượt xem ảnh', t.view],
+    ['Lượt lưu ảnh', t.save],
+    ['Lượt chia sẻ', t.share],
+  ];
+  if (t.find) tiles.push(['Lượt tìm ảnh bằng selfie', t.find]);
+
+  // ngày cao điểm: ngày có nhiều lượt xem ảnh nhất
+  const days = {};
+  for (const h of d.hours) { const day = h.h.slice(0, 10); (days[day] || (days[day] = [])).push(h); }
+  const dayKeys = Object.keys(days);
+  const score = (k) => days[k].reduce((s, h) => s + h.view + h.open, 0);
+  const peakDay = dayKeys.slice().sort((a, b) => score(b) - score(a))[0];
+  let chart = '<div class="empty">Chưa ghi nhận lượt xem nào. Số liệu xuất hiện sau khi khách mở album.</div>';
+  if (peakDay) {
+    const byHour = {};
+    for (const h of days[peakDay]) byHour[+h.h.slice(11)] = h;
+    const hrs = Object.keys(byHour).map(Number), from = Math.min(...hrs), to = Math.max(...hrs);
+    const cols = [];
+    for (let h = from; h <= to; h++) cols.push({ ...(byHour[h] || { open: 0, view: 0, save: 0, share: 0 }), h });
+    const max = Math.max(1, ...cols.map((c) => c.view)), peak = cols.reduce((a, c) => (c.view > a.view ? c : a), cols[0]);
+    chart = `<div class="chart">
+      <div class="plot" role="img" aria-label="Lượt xem ảnh theo giờ, ngày ${dmy(peakDay)}. Cao nhất ${num(peak.view)} lượt lúc ${peak.h} giờ.">${cols.map((c) => `
+        <div class="col" tabindex="0" data-tip="${c.h} giờ: ${num(c.view)} lượt xem, ${num(c.save)} lượt lưu, ${num(c.share)} lượt chia sẻ, ${num(c.open)} lượt mở album">
+          ${c === peak && c.view ? `<span class="peak" style="bottom:${(c.view / max) * 100}%">${num(c.view)}</span>` : ''}
+          <div class="bar" style="height:${(c.view / max) * 100}%"></div></div>`).join('')}
+      </div>
+      <div class="axis" aria-hidden="true">${cols.map((c, i) => `<span>${cols.length <= 12 || i % 2 === 0 ? `${c.h}h` : ''}</span>`).join('')}</div>
+      <details class="noprint-summary"><summary>Xem bảng số liệu theo giờ</summary>
+        <table><thead><tr><th>Thời gian</th><th>Mở album</th><th>Xem ảnh</th><th>Lưu ảnh</th><th>Chia sẻ</th></tr></thead>
+        <tbody>${d.hours.map((h) => `<tr><td>${dmy(h.h)} ${+h.h.slice(11)} giờ</td><td>${num(h.open)}</td><td>${num(h.view)}</td><td>${num(h.save)}</td><td>${num(h.share)}</td></tr>`).join('')}</tbody></table>
+      </details></div>`;
+  }
+  const mins = d.firstUp && d.lastUp ? Math.round((d.lastUp - d.firstUp) / 60) : 0;
+  const span = mins >= 90 ? `${(mins / 60).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giờ` : `${mins} phút`;
+  const made = new Date(d.now * 1000);
+  app.innerHTML = `
+    <div class="top">
+      <div><p class="muted">Báo cáo ảnh sự kiện</p><h1>${esc(ev.name)}</h1>
+        <p class="muted" style="margin-top:6px">Ngày sự kiện ${dmy(ev.date)}. Số liệu tính đến ${String(made.getHours()).padStart(2, '0')}:${String(made.getMinutes()).padStart(2, '0')} ngày ${String(made.getDate()).padStart(2, '0')}/${String(made.getMonth() + 1).padStart(2, '0')}/${made.getFullYear()}.</p></div>
+      <button class="btn noprint" id="print">In hoặc lưu PDF</button>
+    </div>
+    <div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><div class="k">${k}</div><div class="v">${num(v)}</div></div>`).join('')}</div>
+    ${vis ? `<p class="lead">Trung bình mỗi khách xem ${per(t.view)} ảnh và lưu ${per(t.save)} ảnh về máy.</p>` : ''}
+    <h2>Lượt xem ảnh theo giờ${peakDay ? `, ngày ${dmy(peakDay)}` : ''}</h2>
+    ${chart}
+    <h2>Ảnh được lưu và chia sẻ nhiều nhất</h2>
+    ${d.top.length ? `<div class="tops">${d.top.map((p) => `<figure><img src="../data/e/${ev.code}/t/${p.id}.jpg" alt="" loading="lazy">
+      <figcaption>${num(p.save)} lượt lưu, ${num(p.share)} chia sẻ, ${num(p.view)} lượt xem</figcaption></figure>`).join('')}</div>` : '<div class="empty">Chưa có ảnh nào được xem.</div>'}
+    <h2>Về việc xử lý ảnh</h2>
+    <ul class="facts">
+      <li>${num(ev.count)} ảnh đã được chỉnh và đưa lên album${ev.hidden ? `, trong đó ${num(ev.hidden)} ảnh đang ẩn với khách` : ''}.</li>
+      ${mins ? `<li>Ảnh được đưa lên liên tục trong ${span}, từ ảnh đầu tiên đến ảnh cuối cùng.</li>` : ''}
+      ${d.flagged.blur + d.flagged.eyes ? `<li>${num(d.flagged.blur + d.flagged.eyes)} ảnh bị hệ thống nghi mờ hoặc nhắm mắt đã được người trực xem lại rồi mới đăng.</li>` : ''}
+    </ul>
+    <p class="foot">"Khách đã mở album" đếm theo số thiết bị đã mở album (một người dùng hai máy được tính hai lần). Lượt lưu và chia sẻ đếm số lần bấm nút trong album. Báo cáo do Sense AI Photo của Sense Group tạo.</p>`;
+  document.getElementById('print').addEventListener('click', () => window.print());
+  for (const c of app.querySelectorAll('.col')) {
+    const show = () => { const r = c.getBoundingClientRect(); tip.textContent = c.dataset.tip; tip.hidden = false; tip.style.left = `${Math.max(8, Math.min(window.innerWidth - 250, r.left + r.width / 2 - 110))}px`; tip.style.top = `${Math.max(8, r.top - 44)}px`; };
+    const hide = () => { tip.hidden = true; };
+    c.addEventListener('mouseenter', show); c.addEventListener('focus', show);
+    c.addEventListener('mouseleave', hide); c.addEventListener('blur', hide);
+  }
+}
+</script>
+</body>
+</html>

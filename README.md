@@ -5,6 +5,15 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 - **Trạm xử lý** (`/tram/`): mở bằng Chrome trên máy tính tại sự kiện. Chọn thư mục mà máy ảnh đổ ảnh vào; ảnh mới tự được lọc lỗi (mờ, nhắm mắt), cân sáng, mịn da, chèn logo rồi đưa lên album.
 - **Album khách** (`/<ten-su-kien>`, ví dụ `/photo/gala-cuoi-nam-2026`): khách quét mã QR để xem và lưu ảnh. Ảnh mới tự hiện lên. Đường dẫn đặt theo tên sự kiện lúc tạo (sửa được trước khi tạo, sau đó giữ nguyên để mã QR đã in không hỏng). Ai biết đường dẫn đều xem được album.
 - **Kiểm tra máy** (`/tram/test.html`): chạy thử trên một ảnh, không tải lên đâu cả.
+- **Màn hình trình chiếu** (`/show.html?s=<ten-su-kien>`): mở trên máy nối LED hoặc máy chiếu. Ảnh mới được chiếu trước, sau đó quay vòng cả album, góc màn hình có mã QR. Thêm `&t=8` để mỗi ảnh hiện 8 giây.
+- **Báo cáo** (`/tram/report.html?e=<mã>`): lượt mở album, xem, lưu, chia sẻ, ảnh được lưu nhiều nhất. In hoặc lưu PDF để gửi ban tổ chức.
+
+## Tính năng cho từng sự kiện (bật trong trạm)
+
+- **Tìm ảnh bằng selfie**: trạm tính đặc trưng khuôn mặt (128 số mỗi mặt) cho ảnh xử lý sau khi bật. Khách bấm "Tìm ảnh có tôi", ảnh selfie được xử lý trên điện thoại của khách, chỉ 128 con số được gửi lên để so. Đặc trưng khuôn mặt của album nằm trong file máy chủ không truy cập được từ ngoài. Ngưỡng so khớp là hằng số `FACE_T` trong `api/index.php`.
+- **Khung ảnh nhà tài trợ**: PNG nền trong suốt, một khung cho ảnh ngang và một khung cho ảnh dọc.
+- **Câu chia sẻ**: hashtag hoặc tên chương trình, đi kèm khi khách bấm "Chia sẻ".
+- **Tự xoá ảnh khỏi hosting**: mặc định 30 ngày sau lần cuối có ảnh mới (đổi được: không tự xoá, 7, 30, 90 ngày). Việc xoá chạy khi có người mở trạm hoặc mở album. Trước hạn nên bấm "Tải cả album (.zip)".
 
 ## Cách dùng tại sự kiện
 
@@ -20,13 +29,16 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 - `assets/pipeline.js`: xử lý ảnh trong trình duyệt. Ảnh gốc không rời khỏi máy; chỉ bản đã chỉnh (cạnh dài 2048–3200 px) được tải lên.
 - `assets/vendor/mediapipe`: MediaPipe Tasks Vision (Apache-2.0). Mô hình khuôn mặt tải từ kho của Google khi mở trạm.
 - `assets/vendor/qrcode.js`: qrcode-generator (MIT).
+- `assets/vendor/faceapi`: @vladmandic/face-api (MIT), dùng cho tìm ảnh bằng selfie.
+- `assets/zip.js`: gói album thành file zip ngay trong trình duyệt.
 
 ## Giới hạn hiện tại
 
 - Mịn da là bộ lọc tách tần số, không phải retouch chuyên nghiệp: làm đều da nhẹ, không xoá mụn rõ hay chỉnh dáng mặt.
 - Ngưỡng lọc ảnh mờ là giá trị khởi đầu, cần chỉnh lại sau khi chạy với ảnh thật của máy ảnh đang dùng.
 - Ảnh lưu trên hosting. Mỗi sự kiện khoảng 0,5–1 GB cho 1.000 ảnh; nên xoá sự kiện cũ sau khi giao ảnh.
-- Chưa có: đồng bộ Google Drive, tìm ảnh theo khuôn mặt, tải cả album thành một file.
+- Chưa có: đồng bộ Google Drive (cần tạo khoá Google API riêng).
+- Tìm ảnh bằng selfie dùng mô hình nhận diện mã nguồn mở; có thể sót hoặc nhầm người, nhất là với mặt nhỏ, nghiêng hoặc đeo khẩu trang.
 
 ## Triển khai
 
