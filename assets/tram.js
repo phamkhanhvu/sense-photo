@@ -1000,6 +1000,30 @@ function openCompare(it) {
 
 window.addEventListener('beforeunload', (e) => { if (S.event && busy()) { e.preventDefault(); e.returnValue = ''; } });
 
+// ---------- tự cập nhật: trang đang mở sẵn (nhất là trên điện thoại) không tự có bản mới nếu không tải lại ----------
+/** Trạm đang rảnh: tải lại không làm mất việc gì đang dở. */
+function atRest() {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  return !busy() && !S.dir && !typing && S.driveActive === 0 && S.driveQ.length === 0 && !document.querySelector('.modal')
+    && ![...S.items.values()].some((i) => i.status === 'review' || i.status === 'error');
+}
+async function checkVersion(mayReload) {
+  if (!S.status || !S.status.version || document.hidden || document.querySelector('.update')) return;
+  let v;
+  try { v = (await api('status')).version; } catch (e) { return; }
+  if (!v || v === S.status.version) return;
+  if (mayReload && atRest()) { location.reload(); return; }
+  const bar = document.createElement('div');
+  bar.className = 'update';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = '<span>Trạm vừa có bản mới.</span><button class="btn small primary">Tải lại để cập nhật</button>';
+  bar.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(bar);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(true); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkVersion(true); });
+setInterval(() => checkVersion(false), 5 * 60 * 1000);
+
 // ---------- khởi động ----------
 (async function boot() {
   try {

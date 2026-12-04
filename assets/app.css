@@ -52,6 +52,12 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .45); max-width: calc(100vw - 32px);
 }
 
+.update {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 61; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center;
+  background: #fff; color: var(--navy); padding: 10px 12px 10px 18px; border-radius: 12px; font-weight: 600;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .45); width: max-content; max-width: calc(100vw - 32px);
+}
+
 /* ================= Album khách ================= */
 .album-head { padding: 28px 18px 18px; max-width: 1100px; margin: 0 auto; }
 .album-head .logo { max-height: 44px; max-width: 160px; margin-bottom: 18px; }
