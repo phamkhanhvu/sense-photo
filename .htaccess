@@ -6,3 +6,15 @@ AddType application/wasm .wasm
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
+
+# Đường dẫn album theo tên sự kiện: /photo/ten-su-kien
+# (Nếu đặt ứng dụng ở thư mục khác thì sửa RewriteBase cho khớp.)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /photo/
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^([a-z0-9][a-z0-9-]*)/$ $1 [NC,R=302,L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^[a-z0-9][a-z0-9-]*$ index.html [NC,L]
+</IfModule>

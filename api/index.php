@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 define('DATA', dirname(__DIR__) . '/data');
 
@@ -138,6 +138,25 @@ function valid_id($c): bool
 {
     return is_string($c) && preg_match('/^[a-f0-9]{12}$/', $c) === 1;
 }
+function u_len(string $s): int
+{
+    return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : strlen($s);
+}
+/** Tên sự kiện → đường dẫn không dấu: "Gala cuối năm 2026" → "gala-cuoi-nam-2026". */
+function slugify(string $s): string
+{
+    $map = [
+        'a' => 'àáạảãâầấậẩẫăằắặẳẵÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴ', 'e' => 'èéẹẻẽêềếệểễÈÉẸẺẼÊỀẾỆỂỄ', 'i' => 'ìíịỉĩÌÍỊỈĨ',
+        'o' => 'òóọỏõôồốộổỗơờớợởỡÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠ', 'u' => 'ùúụủũưừứựửữÙÚỤỦŨƯỪỨỰỬỮ', 'y' => 'ỳýỵỷỹỲÝỴỶỸ', 'd' => 'đĐ',
+    ];
+    foreach ($map as $to => $chars) {
+        $s = str_replace(preg_split('//u', $chars, -1, PREG_SPLIT_NO_EMPTY), $to, $s);
+    }
+    $s = (string) preg_replace('/[\x{0300}-\x{036f}]/u', '', $s); // dấu rời (chữ gõ kiểu tổ hợp)
+    $s = strtolower($s);
+    $s = trim((string) preg_replace('/[^a-z0-9]+/', '-', $s), '-');
+    return trim(substr($s, 0, 60), '-');
+}
 function ev_dir(string $code): string
 {
     return DATA . '/e/' . $code;
@@ -192,16 +211,23 @@ function rebuild_album(array $ev, array $photos): void
         $list[] = [$ph['id'], $ph['w'], $ph['h'], $ph['shot']];
     }
     ensure_dir(ev_dir($ev['code']));
-    wr(ev_dir($ev['code']) . '/album.json', [
-        'v' => 1, 'name' => $ev['name'], 'date' => $ev['date'], 'logo' => (int) ($ev['logo'] ?? 0),
+    $doc = [
+        'v' => 1, 'code' => $ev['code'], 'slug' => (string) ($ev['slug'] ?? ''),
+        'name' => $ev['name'], 'date' => $ev['date'], 'logo' => (int) ($ev['logo'] ?? 0),
         'updated' => (int) round(microtime(true) * 1000), 'photos' => $list,
-    ], false);
+    ];
+    wr(ev_dir($ev['code']) . '/album.json', $doc, false);
+    // bản theo tên sự kiện, phục vụ đường dẫn /photo/<ten-su-kien>
+    if (!empty($ev['slug'])) {
+        ensure_dir(DATA . '/s');
+        wr(DATA . '/s/' . $ev['slug'] . '.json', $doc, false);
+    }
 }
 function public_event(array $ev, array $photos): array
 {
     $bytes = 0; $hidden = 0;
     foreach ($photos as $ph) { $bytes += (int) ($ph['b'] ?? 0); if (!empty($ph['hidden'])) $hidden++; }
-    return ['code' => $ev['code'], 'name' => $ev['name'], 'date' => $ev['date'], 'created' => $ev['created'],
+    return ['code' => $ev['code'], 'slug' => (string) ($ev['slug'] ?? ''), 'name' => $ev['name'], 'date' => $ev['date'], 'created' => $ev['created'],
         'logo' => (int) ($ev['logo'] ?? 0), 'settings' => clean_settings($ev['settings'] ?? null),
         'count' => count($photos), 'hidden' => $hidden, 'bytes' => $bytes];
 }
@@ -288,7 +314,7 @@ switch ($a) {
         need_admin();
         $name = trim((string) p('name'));
         $date = (string) p('date');
-        if ($name === '' || mb_strlen($name) > 120) fail('Nhập tên sự kiện (tối đa 120 ký tự).');
+        if ($name === '' || u_len($name) > 120) fail('Nhập tên sự kiện (tối đa 120 ký tự).');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail('Ngày sự kiện không hợp lệ.');
         $lk = lock();
         $all = events();
@@ -299,7 +325,15 @@ switch ($a) {
                 $code = '';
                 for ($i = 0; $i < 8; $i++) $code .= $abc[random_int(0, strlen($abc) - 1)];
             } while (isset($all[$code]));
-            $all[$code] = ['code' => $code, 'key' => bin2hex(random_bytes(16)), 'created' => time(),
+            // đường dẫn album theo tên sự kiện (hoặc theo ô người dùng tự sửa), không trùng sự kiện khác
+            $want = trim((string) p('slug'));
+            $slug = slugify($want !== '' ? $want : $name);
+            if (strlen($slug) < 2 || in_array($slug, ['api', 'assets', 'data', 'tram', 'index'], true)) {
+                $slug = ($slug !== '' ? $slug . '-' : 'album-') . substr($code, 0, 4);
+            }
+            $taken = array_column($all, 'slug');
+            for ($base = $slug, $n = 2; in_array($slug, $taken, true); $n++) $slug = $base . '-' . $n;
+            $all[$code] = ['code' => $code, 'slug' => $slug, 'key' => bin2hex(random_bytes(16)), 'created' => time(),
                 'logo' => 0, 'settings' => default_settings()];
         } elseif (!valid_code($code) || !isset($all[$code])) {
             fail('Không tìm thấy sự kiện.', 404);
@@ -322,6 +356,7 @@ switch ($a) {
         unset($all[$ev['code']]);
         wr(DATA . '/events.php', $all);
         rrmdir(ev_dir($ev['code']));
+        if (!empty($ev['slug'])) @unlink(DATA . '/s/' . $ev['slug'] . '.json');
         out(['ok' => true]);
 
     case 'event':

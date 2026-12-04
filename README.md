@@ -3,7 +3,7 @@
 Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên hosting PHP thường (không cần VPS, không cần database), không tốn phí dịch vụ ngoài.
 
 - **Trạm xử lý** (`/tram/`): mở bằng Chrome trên máy tính tại sự kiện. Chọn thư mục mà máy ảnh đổ ảnh vào; ảnh mới tự được lọc lỗi (mờ, nhắm mắt), cân sáng, mịn da, chèn logo rồi đưa lên album.
-- **Album khách** (`/?e=<mã sự kiện>`): khách quét mã QR để xem và lưu ảnh. Ảnh mới tự hiện lên.
+- **Album khách** (`/<ten-su-kien>`, ví dụ `/photo/gala-cuoi-nam-2026`): khách quét mã QR để xem và lưu ảnh. Ảnh mới tự hiện lên. Đường dẫn đặt theo tên sự kiện lúc tạo (sửa được trước khi tạo, sau đó giữ nguyên để mã QR đã in không hỏng). Ai biết đường dẫn đều xem được album.
 - **Kiểm tra máy** (`/tram/test.html`): chạy thử trên một ảnh, không tải lên đâu cả.
 
 ## Cách dùng tại sự kiện

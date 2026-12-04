@@ -1,7 +1,18 @@
 // Album cho khách: quét QR → xem ảnh → lưu về máy. Tự cập nhật khi có ảnh mới.
 const app = document.getElementById('app');
-const code = (new URLSearchParams(location.search).get('e') || '').toLowerCase();
-const base = `data/e/${code}/`;
+// Gốc của ứng dụng (…/photo/), tính từ vị trí file này để đường dẫn đẹp /photo/<ten-su-kien> vẫn tải đúng dữ liệu.
+const ROOT = new URL('../', import.meta.url).href;
+const q = new URLSearchParams(location.search);
+let code = (q.get('e') || '').toLowerCase();   // đường dẫn cũ: ?e=<mã>
+let slug = (q.get('s') || '').toLowerCase();   // dự phòng: ?s=<ten-su-kien>
+if (!code && !slug) {
+  const here = location.href.split(/[?#]/)[0];
+  const rel = here.startsWith(ROOT) ? decodeURIComponent(here.slice(ROOT.length)).replace(/\/+$/, '').toLowerCase() : '';
+  if (rel && rel !== 'index.html') slug = rel;
+}
+const okCode = /^[a-z0-9]{8}$/.test(code), okSlug = /^[a-z0-9][a-z0-9-]{0,60}$/.test(slug);
+const src = okCode ? `${ROOT}data/e/${code}/album.json` : `${ROOT}data/s/${slug}.json`;
+let base = `${ROOT}data/e/${code}/`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PAGE = 60;
 
@@ -20,9 +31,11 @@ function sorted(list) {
   return list.map(([id, w, h, shot]) => ({ id, w, h, shot })).sort((a, b) => b.shot - a.shot || (a.id < b.id ? 1 : -1));
 }
 async function load() {
-  const r = await fetch(base + 'album.json', { cache: 'no-cache' });
+  const r = await fetch(src, { cache: 'no-cache' });
   if (!r.ok) throw new Error(String(r.status));
-  return r.json();
+  const j = await r.json();
+  if (j.code) { code = j.code; base = `${ROOT}data/e/${code}/`; }
+  return j;
 }
 
 function message(title, text) {
@@ -172,7 +185,7 @@ function showPhoto() {
   }).catch(() => {});
   if (viewing > shown - 6) showMore();
 }
-const fileName = (p) => `sense-${code}-${p.id}.jpg`;
+const fileName = (p) => `${(album && album.slug) || `sense-${code}`}-${p.id}.jpg`;
 function step(d) {
   const n = viewing + d;
   if (n < 0 || n >= photos.length) return;
@@ -212,7 +225,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- khởi động ----------
 (async function start() {
-  if (!/^[a-z0-9]{8}$/.test(code)) {
+  if (!okCode && !okSlug) {
     return message('Quét mã QR tại sự kiện để xem ảnh', 'Mỗi sự kiện có một album riêng. Mã QR được đặt tại khu vực chụp ảnh hoặc bàn đón khách.');
   }
   try {

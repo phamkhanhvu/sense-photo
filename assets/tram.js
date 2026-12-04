@@ -14,7 +14,7 @@ const ls = {
 };
 
 const S = {
-  status: null, event: null, key: null,
+  status: null, event: null, key: null, pretty: false,
   items: new Map(), queue: [], working: false, upQueue: [], upActive: 0,
   serverPhotos: [], known: new Set(), rejected: new Set(), handled: new Set(), sizes: new Map(),
   dir: null, timer: null, scanning: false, logo: null, tab: 'all', saveTimer: null,
@@ -59,6 +59,20 @@ function confirmClick(btn, label, fn) {
   btn.dataset.armed = '1';
   btn.textContent = label;
   setTimeout(() => { delete btn.dataset.armed; btn.textContent = old; }, 3500);
+}
+/** Giống hàm slugify ở máy chủ: "Gala cuối năm" → "gala-cuoi-nam". Chỉ để xem trước; máy chủ quyết định bản cuối. */
+const slugify = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+/** Đường dẫn album cho khách: /photo/<ten-su-kien> nếu hosting hỗ trợ, không thì /photo/?s=<ten-su-kien>. */
+function albumUrlOf(ev) {
+  const path = ev.slug ? (S.pretty ? ev.slug : `?s=${ev.slug}`) : `?e=${ev.code}`;
+  return new URL(`../${path}`, location.href).href;
+}
+async function probePretty() {
+  try {
+    const r = await fetch('../kiem-tra-duong-dan', { cache: 'no-store' });
+    return r.ok && (await r.text()).includes('assets/gallery.js');
+  } catch (e) { return false; }
 }
 const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
 const fmtMB = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`);
@@ -130,23 +144,31 @@ async function viewEvents() {
         <label style="flex:1;min-width:150px"><span class="muted" style="display:block;font-size:14px;margin-bottom:6px">Ngày</span><input type="date" id="date" required value="${today}" style="width:100%"></label>
         <button class="btn primary">Tạo sự kiện</button>
       </div>
+      <label class="set"><span>Đường dẫn album cho khách (tự đặt theo tên sự kiện, sửa được trước khi tạo)</span>
+        <span style="display:flex;align-items:center;gap:6px;font-size:16px;color:var(--ink);margin:0"><span class="muted" style="white-space:nowrap">${esc(new URL('../', location.href).href.replace(/^https?:\/\//, ''))}</span><input type="text" id="slug" maxlength="60" style="flex:1;min-width:120px" placeholder="ten-su-kien" autocomplete="off" spellcheck="false"></span></label>
       <p class="err" id="err" role="alert"></p>
     </form>
     <div class="ev-list">${data.events.length ? data.events.map((ev) => `
       <div class="card ev">
         <div class="info"><h3>${esc(ev.name)}</h3>
-          <p class="muted">${fmtDate(ev.date)}, ${num(ev.count)} ảnh, ${fmtMB(ev.bytes)}</p></div>
+          <p class="muted">${fmtDate(ev.date)}, ${num(ev.count)} ảnh, ${fmtMB(ev.bytes)}</p>
+          <p class="link" style="margin-top:2px">${esc(albumUrlOf(ev).replace(/^https?:\/\//, ''))}</p></div>
         <button class="btn primary" data-open="${ev.code}">Mở trạm</button>
-        <a class="btn" href="../?e=${ev.code}" target="_blank" rel="noopener">Xem album</a>
+        <a class="btn" href="${esc(albumUrlOf(ev))}" target="_blank" rel="noopener">Xem album</a>
         <button class="btn danger" data-del="${ev.code}">Xoá</button>
       </div>`).join('') : '<div class="blank">Chưa có sự kiện nào. Tạo sự kiện đầu tiên ở trên.</div>'}
     </div>
     <p class="note">Tổng dung lượng ảnh đang lưu trên hosting: ${fmtMB(data.bytes)}. Sau mỗi sự kiện, khi đã giao ảnh xong, nên xoá sự kiện cũ để hosting không đầy.</p>
   </div>`;
+  // ô đường dẫn tự chạy theo tên cho tới khi người dùng tự sửa
+  let slugEdited = false;
+  $('#name').addEventListener('input', () => { if (!slugEdited) $('#slug').value = slugify($('#name').value); });
+  $('#slug').addEventListener('input', () => { slugEdited = $('#slug').value !== ''; });
+  $('#slug').addEventListener('blur', () => { $('#slug').value = slugify($('#slug').value); });
   $('#new').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const r = await api('event_save', { json: { name: $('#name').value, date: $('#date').value } });
+      const r = await api('event_save', { json: { name: $('#name').value, date: $('#date').value, slug: $('#slug').value } });
       openEvent(r.event.code);
     } catch (err) { $('#err').textContent = err.message; }
   });
@@ -188,7 +210,7 @@ async function openEvent(code) {
   loadLogo();
   loadFaceModel().then(paintFace);
 }
-const albumUrl = () => new URL(`../?e=${S.event.code}`, location.href).href;
+const albumUrl = () => albumUrlOf(S.event);
 const dataUrl = (p) => `../data/e/${S.event.code}/${p}`;
 
 function renderEvent() {
@@ -680,6 +702,7 @@ window.addEventListener('beforeunload', (e) => { if (S.event && busy()) { e.prev
     app.innerHTML = `<div class="card narrow"><h1>Chưa kết nối được máy chủ</h1><p>${esc(e.message)} Kiểm tra mạng rồi tải lại trang.</p></div>`;
     return;
   }
+  S.pretty = await probePretty();
   if (!S.status.writable) {
     app.innerHTML = '<div class="card narrow"><h1>Hosting chưa cho ghi dữ liệu</h1><p>Thư mục photo trên hosting cần quyền ghi để lưu ảnh. Hãy báo người quản lý hosting cấp quyền ghi cho thư mục này.</p></div>';
     return;
