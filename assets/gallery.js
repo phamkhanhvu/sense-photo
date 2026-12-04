@@ -85,8 +85,8 @@ window.addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => document.hidden && flush());
 
 function message(title, text) {
-  app.innerHTML = `<section class="empty"><h1>${esc(title)}</h1><p>${esc(text)}</p></section>
-    <footer class="album-foot"><p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p></footer>`;
+  app.innerHTML = `<section class="empty solo"><h1>${esc(title)}</h1><div class="rule" aria-hidden="true"></div><p>${esc(text)}</p></section>
+    <footer class="album-foot"><div class="sign" aria-hidden="true"></div><p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p></footer>`;
 }
 const EXPIRED = ['Album này đã hết hạn lưu', 'Ảnh của sự kiện đã được gỡ khỏi trang. Bạn liên hệ Sense Group nếu cần nhận lại ảnh.'];
 
@@ -94,12 +94,15 @@ function render() {
   document.title = `${album.name} | Ảnh sự kiện`;
   const date = fmtDate(album.date);
   app.innerHTML = `
-    <header class="album-head">
-      ${album.logo ? `<img class="logo" src="${base}logo.png?v=${album.logo}" alt="">` : ''}
-      <h1>${esc(album.name)}</h1>
-      <p class="meta"><span id="count"></span>${date ? `, ngày ${date}` : ''}</p>
-      <p class="hint">Chạm vào ảnh để xem lớn, lưu về máy hoặc chia sẻ. Ảnh mới sẽ tự hiện lên.</p>
-      ${album.faces ? '<button class="btn primary" id="find" style="margin-top:14px">Tìm ảnh có tôi</button>' : ''}
+    <header class="album-head"${all.length ? ` style="--cover:url('${base}t/${all[0].id}.jpg')"` : ''}>
+      <div class="invite">
+        ${album.logo ? `<img class="logo" src="${base}logo.png?v=${album.logo}" alt="">` : ''}
+        <h1>${esc(album.name)}</h1>
+        <div class="rule" aria-hidden="true"></div>
+        <p class="meta">${date ? `<span>${date.replace(/\//g, '.')}</span>` : ''}<span id="count"></span></p>
+        <p class="hint">Chạm vào ảnh để xem lớn, lưu về máy hoặc chia sẻ. Ảnh mới sẽ tự hiện lên.</p>
+        ${album.faces ? '<button class="btn primary" id="find">Tìm ảnh có tôi</button>' : ''}
+      </div>
     </header>
     ${album.promo !== false ? promoTop() : ''}
     <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
@@ -107,6 +110,7 @@ function render() {
     <div id="more"></div>
     ${album.promo !== false ? promoPoster() : ''}
     <footer class="album-foot">
+      <div class="sign" aria-hidden="true"></div>
       <p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p>
       <p>Bạn muốn gỡ ảnh có mình? Báo nhân viên Sense tại sự kiện, ảnh sẽ được ẩn ngay.</p>
     </footer>`;
@@ -124,7 +128,7 @@ function render() {
   updateCount();
 }
 function tile(p, fresh) {
-  return `<button data-id="${p.id}"${fresh ? ' class="fresh"' : ''} aria-label="Xem ảnh"><img src="${base}t/${p.id}.jpg" alt="" loading="lazy" decoding="async"></button>`;
+  return `<button data-id="${p.id}"${fresh ? ' class="fresh"' : ''} style="--ar:${(p.w / p.h || 1.5).toFixed(3)}" aria-label="Xem ảnh"><img src="${base}t/${p.id}.jpg" alt="" loading="lazy" decoding="async"></button>`;
 }
 function showMore() {
   if (!album || shown >= photos.length) return;
