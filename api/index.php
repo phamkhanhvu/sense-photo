@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -303,7 +303,8 @@ function public_event(array $ev, array $photos): array
         'logo' => (int) ($ev['logo'] ?? 0), 'frameL' => (int) ($ev['frameL'] ?? 0), 'frameP' => (int) ($ev['frameP'] ?? 0),
         'settings' => clean_settings($ev['settings'] ?? null),
         'count' => count($photos), 'hidden' => $hidden, 'bytes' => $bytes,
-        'expires' => event_expires($ev, $photos), 'expired' => (int) ($ev['expired'] ?? 0), 'expiredCount' => (int) ($ev['expiredCount'] ?? 0)];
+        'expires' => event_expires($ev, $photos), 'expired' => (int) ($ev['expired'] ?? 0), 'expiredCount' => (int) ($ev['expiredCount'] ?? 0),
+        'drive' => isset($ev['drive']) && is_array($ev['drive']) ? $ev['drive'] : null];
 }
 function rrmdir(string $d): void
 {
@@ -581,16 +582,34 @@ switch ($a) {
                 $faces = rd("$dir/faces.php", []);
                 if (isset($faces[$id])) { unset($faces[$id]); wr("$dir/faces.php", $faces); }
             } else {
-                $list[$i]['hidden'] = !empty(p('hidden'));
+                $b = body();
+                if (array_key_exists('hidden', $b)) $list[$i]['hidden'] = !empty($b['hidden']);
+                else $onlyDrive = true;
+                // mã file trên Google Drive, để biết ảnh nào đã chép sang Drive
+                if (isset($b['g']) && is_string($b['g']) && preg_match('/^[A-Za-z0-9_-]{10,100}$/', $b['g'])) $list[$i]['g'] = $b['g'];
             }
             break;
         }
         if (!$found) fail('Không tìm thấy ảnh.', 404);
         wr("$dir/photos.php", $list);
+        if (!empty($onlyDrive)) out(['ok' => true]); // album của khách không đổi, khỏi ghi lại
         $all = events();
         $all[$code]['bytes'] = sum_b($list);
         wr(DATA . '/events.php', $all);
         rebuild_album($ev, $list);
+        out(['ok' => true]);
+
+    case 'drive_set': // trạm báo thư mục Google Drive của sự kiện
+        need_post();
+        $ev = get_event();
+        need_event_access($ev);
+        $folder = (string) p('folder');
+        $link = (string) p('link');
+        if (!preg_match('/^[A-Za-z0-9_-]{10,100}$/', $folder) || strpos($link, 'https://drive.google.com/') !== 0 || strlen($link) > 300) fail('Thư mục Drive không hợp lệ.');
+        $lk = lock();
+        $all = events();
+        $all[$ev['code']]['drive'] = ['folder' => $folder, 'link' => $link];
+        wr(DATA . '/events.php', $all);
         out(['ok' => true]);
 
     case 'find': // khách gửi đặc trưng khuôn mặt từ ảnh selfie; dữ liệu khuôn mặt của album không rời máy chủ

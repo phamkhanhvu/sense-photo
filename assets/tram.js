@@ -2,6 +2,8 @@
 // Theo dõi thư mục ảnh → lọc ảnh lỗi → chỉnh → chèn logo → đưa lên album cho khách.
 import { processImage, loadFaceModel, face, loadFaceId, faceId } from './pipeline.js?v=3';
 import { ZipWriter } from './zip.js?v=3';
+import { drive, connect, tokenValid, ensureFolder, folderAlive, uploadFile } from './drive.js?v=5';
+import { GOOGLE_ACCOUNT } from './config.js?v=5';
 
 const API = '../api/index.php';
 const app = document.getElementById('app');
@@ -15,7 +17,7 @@ const ls = {
 };
 
 const S = {
-  status: null, event: null, key: null, pretty: false,
+  status: null, event: null, key: null, pretty: false, driveQ: [], driveActive: 0, driveFail: 0,
   items: new Map(), queue: [], working: false, upQueue: [], upActive: 0,
   serverPhotos: [], known: new Set(), rejected: new Set(), handled: new Set(), sizes: new Map(),
   dir: null, timer: null, scanning: false, logo: null, frameL: null, frameP: null, tab: 'all', saveTimer: null,
@@ -199,7 +201,7 @@ async function onEventsClick(e) {
 // ---------- trạm của một sự kiện ----------
 function stopEvent() {
   if (S.timer) clearInterval(S.timer);
-  Object.assign(S, { event: null, items: new Map(), queue: [], upQueue: [], serverPhotos: [], known: new Set(), handled: new Set(), sizes: new Map(), dir: null, timer: null, logo: null, frameL: null, frameP: null, tab: 'all' });
+  Object.assign(S, { event: null, items: new Map(), queue: [], upQueue: [], serverPhotos: [], known: new Set(), handled: new Set(), sizes: new Map(), dir: null, timer: null, logo: null, frameL: null, frameP: null, tab: 'all', driveQ: [], driveFail: 0 });
 }
 async function openEvent(code) {
   stopEvent();
@@ -268,6 +270,7 @@ function renderEvent() {
           <div class="row" style="margin-top:8px"><a class="btn small" href="${esc(showUrl())}" target="_blank" rel="noopener">Màn hình trình chiếu</a><a class="btn small" href="report.html?e=${ev.code}" target="_blank" rel="noopener">Báo cáo</a></div>
           <p class="note">Màn hình trình chiếu: mở trên máy nối LED hoặc máy chiếu, ảnh mới tự chạy kèm mã QR.</p>
         </div>
+        <div class="card"><h2>Google Drive</h2><div id="drive-box"></div></div>
         <div class="card"><h2>Cách chỉnh ảnh</h2>
           <label class="set"><span>Mịn da</span><select id="s-retouch">${opt(0, s.retouch, 'Tắt')}${opt(1, s.retouch, 'Nhẹ')}${opt(2, s.retouch, 'Vừa')}${opt(3, s.retouch, 'Mạnh')}</select></label>
           <label class="set check"><input type="checkbox" id="s-tone"${s.tone ? ' checked' : ''}> Tự cân sáng ảnh tối hoặc cháy</label>
@@ -341,6 +344,7 @@ function renderEvent() {
 
   paintFace();
   paintStats();
+  paintDrive();
   setTab('all');
 }
 function copy(text, ok) {
@@ -612,6 +616,8 @@ async function uploadOne(it) {
       it.status = 'done';
       S.known.add(it.key);
       if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: Math.round(it.file.lastModified / 1000), name: it.name, flags: it.result.flags, hidden: false, src: it.key });
+      if (S.event.drive && drive.state !== 'off') queueDrive(r.id);
+      paintDrive();
       it.result.blob = null;
       return;
     } catch (e) {
@@ -630,6 +636,87 @@ async function uploadOne(it) {
     }
   }
 }
+// ---------- Google Drive: chép thêm một bản của mỗi ảnh để lưu lâu dài ----------
+function paintDrive() {
+  const box = $('#drive-box');
+  if (!box || !S.event) return;
+  const total = S.serverPhotos.length, done = S.serverPhotos.filter((p) => p.g).length;
+  const link = S.event.drive && S.event.drive.link ? `<a class="btn small" href="${esc(S.event.drive.link)}" target="_blank" rel="noopener">Mở thư mục Drive</a>` : '';
+  const btn = (label) => `<button class="btn small primary" id="drive-on">${label}</button>`;
+  let html;
+  if (drive.state === 'on') {
+    html = `<p class="note"><span class="dot ok"></span>Đang chép lên Drive của ${esc(GOOGLE_ACCOUNT)}: ${num(done)}/${num(total)} ảnh${S.driveFail ? `, ${num(S.driveFail)} ảnh lỗi sẽ được chép lại khi nối lại` : ''}.</p><div class="row" style="margin-top:10px">${link}</div>`;
+  } else if (drive.state === 'connecting') {
+    html = '<p class="note">Đang chờ cấp quyền trong cửa sổ Google…</p>';
+  } else if (drive.state === 'expired') {
+    html = `<p class="note" style="color:var(--orange)"><span class="dot bad"></span>Google yêu cầu nối lại sau mỗi giờ. Đã chép ${num(done)}/${num(total)} ảnh. Bấm nút dưới, hoặc bấm bất kỳ đâu trên trang, để chép tiếp.</p><div class="row" style="margin-top:10px">${btn('Nối lại Google Drive')}${link}</div>`;
+  } else {
+    html = `<p class="note">${drive.state === 'failed' ? `<span class="dot bad"></span>Chưa nối được: ${esc(drive.error)} ` : ''}Chép thêm một bản của mỗi ảnh vào Google Drive của ${esc(GOOGLE_ACCOUNT)} để lưu lâu dài. Máy này cần đang đăng nhập tài khoản Google đó.${total ? ` Đã chép ${num(done)}/${num(total)} ảnh.` : ''}</p><div class="row" style="margin-top:10px">${btn('Kết nối Google Drive')}${link}</div>`;
+  }
+  box.innerHTML = html;
+  if ($('#drive-on')) $('#drive-on').addEventListener('click', connectDrive);
+}
+async function connectDrive() {
+  if (drive.state === 'connecting' || !S.event) return;
+  const asked = connect();
+  paintDrive();
+  if ((await asked) && S.event) {
+    try {
+      let d = S.event.drive;
+      if (!d || !d.folder || !(await folderAlive(d.folder))) {
+        const root = await ensureFolder('Sense AI Photo');
+        const f = await ensureFolder(`${S.event.date} ${S.event.name}`, root.id);
+        d = { folder: f.id, link: f.webViewLink || `https://drive.google.com/drive/folders/${f.id}` };
+        await api('drive_set', { e: S.event.code, json: d });
+        S.event.drive = d;
+      }
+      S.driveFail = 0;
+      for (const ph of S.serverPhotos) if (!ph.g) queueDrive(ph.id);
+    } catch (e) {
+      if (!e.expired) { drive.state = 'failed'; drive.error = e.message; }
+    }
+  }
+  paintDrive();
+}
+function queueDrive(id) {
+  if (!S.driveQ.includes(id)) S.driveQ.push(id);
+  pumpDrive();
+}
+function pumpDrive() {
+  while (S.driveActive < 2 && S.driveQ.length && drive.state === 'on' && S.event && S.event.drive) {
+    const id = S.driveQ.shift(), code = S.event.code, folder = S.event.drive.folder;
+    const ph = S.serverPhotos.find((x) => x.id === id);
+    if (!ph || ph.g) continue;
+    S.driveActive++;
+    (async () => {
+      try {
+        const r = await fetch(dataUrl(`f/${id}.jpg`));
+        if (!r.ok) throw new Error('Không đọc được ảnh trên hosting.');
+        const blob = await r.blob(), name = `${String(ph.name || id).replace(/\.[^.]+$/, '')}.jpg`;
+        let res = null;
+        for (let attempt = 0; !res; attempt++) {
+          try { res = await uploadFile(name, blob, folder); } catch (e) {
+            if (e.expired || attempt >= 2) throw e;
+            await new Promise((ok) => setTimeout(ok, [2000, 6000][attempt]));
+          }
+        }
+        await api('photo_update', { e: code, json: { id, g: res.id } });
+        ph.g = res.id;
+      } catch (e) {
+        if (e.expired) S.driveQ.unshift(id); else S.driveFail++;
+      }
+      S.driveActive--;
+      paintDrive();
+      pumpDrive();
+    })();
+  }
+}
+// phiên Google chỉ sống khoảng một giờ: hết hạn thì lần bấm kế tiếp trên trang sẽ xin nối lại
+setInterval(() => { if (drive.state === 'on' && !tokenValid()) { drive.state = 'expired'; paintDrive(); } }, 30000);
+document.addEventListener('pointerdown', (e) => {
+  if (drive.state === 'expired' && S.event && !(e.target.closest && e.target.closest('#drive-on'))) connectDrive();
+}, true);
+
 function saveRejected() {
   ls.set(`sp.rej.${S.event.code}`, JSON.stringify([...S.rejected].slice(-3000)));
 }

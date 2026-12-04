@@ -13,6 +13,7 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 - **Tìm ảnh bằng selfie**: trạm tính đặc trưng khuôn mặt (128 số mỗi mặt) cho ảnh xử lý sau khi bật. Khách bấm "Tìm ảnh có tôi", ảnh selfie được xử lý trên điện thoại của khách, chỉ 128 con số được gửi lên để so. Đặc trưng khuôn mặt của album nằm trong file máy chủ không truy cập được từ ngoài. Ngưỡng so khớp là hằng số `FACE_T` trong `api/index.php`.
 - **Khung ảnh nhà tài trợ**: PNG nền trong suốt, một khung cho ảnh ngang và một khung cho ảnh dọc.
 - **Câu chia sẻ**: hashtag hoặc tên chương trình, đi kèm khi khách bấm "Chia sẻ".
+- **Google Drive**: bấm "Kết nối Google Drive" trong trạm (máy phải đang đăng nhập tài khoản ghi trong `assets/config.js`). Mỗi ảnh trong album được chép thêm một bản vào thư mục `Sense AI Photo/<ngày> <tên sự kiện>` trên Drive, kể cả ảnh đã lên trước khi nối. Ứng dụng chỉ có quyền với file do chính nó tạo (quyền `drive.file`). Client ID quản lý tại Google Cloud, dự án "Sense AI Photo"; ứng dụng đang ở chế độ thử nên chỉ tài khoản trong danh sách người dùng thử mới nối được.
 - **Tự xoá ảnh khỏi hosting**: mặc định 30 ngày sau lần cuối có ảnh mới (đổi được: không tự xoá, 7, 30, 90 ngày). Việc xoá chạy khi có người mở trạm hoặc mở album. Trước hạn nên bấm "Tải cả album (.zip)".
 
 ## Cách dùng tại sự kiện
@@ -37,7 +38,7 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 - Mịn da là bộ lọc tách tần số, không phải retouch chuyên nghiệp: làm đều da nhẹ, không xoá mụn rõ hay chỉnh dáng mặt.
 - Ngưỡng lọc ảnh mờ là giá trị khởi đầu, cần chỉnh lại sau khi chạy với ảnh thật của máy ảnh đang dùng.
 - Ảnh lưu trên hosting dùng chung với các website khác. Ảnh sự kiện có trần dung lượng riêng (mặc định 3 GB, quản trị đổi được ở trang các sự kiện); chạm trần thì trạm ngừng nhận ảnh mới. Mỗi 1.000 ảnh ở cỡ mặc định 2048 px chiếm khoảng 0,4–0,6 GB.
-- Chưa có: đồng bộ Google Drive (cần tạo khoá Google API riêng).
+- Chép lên Google Drive chạy trong trình duyệt của trạm, nên Google bắt nối lại khoảng mỗi giờ; ảnh chưa kịp chép sẽ được chép bù khi nối lại.
 - Tìm ảnh bằng selfie dùng mô hình nhận diện mã nguồn mở; có thể sót hoặc nhầm người, nhất là với mặt nhỏ, nghiêng hoặc đeo khẩu trang.
 
 ## Triển khai
