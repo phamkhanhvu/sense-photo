@@ -50,6 +50,16 @@ function toast(msg, ms = 3500) {
 }
 const albumLink = () => location.href.split('#')[0];
 
+// Banner giới thiệu app DalatEvent (cùng nội dung với trang dalatevent.com/app). iPhone mở thẳng App Store, máy khác mở trang giới thiệu.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const APP_LINK = IOS ? 'https://apps.apple.com/app/apple-store/id6838873847?pt=129863953&ct=sense_photo&mt=8' : 'https://dalatevent.com/app/';
+const promoTop = () => `<a class="promo" href="${APP_LINK}" target="_blank" rel="noopener" data-app>
+    <img src="${ROOT}assets/promo/dalatevent-icon.png" alt="" width="44" height="44">
+    <span class="promo-t"><b>DalatEvent</b><span>Sự kiện, địa điểm, lịch trình Đà Lạt trong một ứng dụng. Miễn phí trên App Store.</span></span>
+    <span class="promo-cta">${IOS ? 'Tải ngay' : 'Xem app'}</span></a>`;
+const promoPoster = () => `<a class="promo-poster" href="${APP_LINK}" target="_blank" rel="noopener" data-app>
+    <img src="${ROOT}assets/promo/dalatevent-poster.jpg" width="720" height="900" loading="lazy" alt="Đến Đà Lạt, tải ngay DalatEvent: ứng dụng sự kiện, show diễn và lịch trình Đà Lạt, có trên App Store"></a>`;
+
 // ---------- đếm lượt xem, lưu, chia sẻ (gộp lại rồi gửi, phục vụ báo cáo sau sự kiện) ----------
 const T = { n: {}, p: {} };
 const vid = (() => {
@@ -91,9 +101,11 @@ function render() {
       <p class="hint">Chạm vào ảnh để xem lớn, lưu về máy hoặc chia sẻ. Ảnh mới sẽ tự hiện lên.</p>
       ${album.faces ? '<button class="btn primary" id="find" style="margin-top:14px">Tìm ảnh có tôi</button>' : ''}
     </header>
+    ${album.promo ? promoTop() : ''}
     <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
     <section class="grid" id="grid" aria-label="Ảnh sự kiện"></section>
     <div id="more"></div>
+    ${album.promo ? promoPoster() : ''}
     <footer class="album-foot">
       <p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p>
       <p>Bạn muốn gỡ ảnh có mình? Báo nhân viên Sense tại sự kiện, ảnh sẽ được ẩn ngay.</p>
@@ -104,6 +116,7 @@ function render() {
     if (b) openViewer(photos.findIndex((p) => p.id === b.dataset.id));
   });
   if (album.faces) document.getElementById('find').addEventListener('click', openFind);
+  app.querySelectorAll('[data-app]').forEach((a) => a.addEventListener('click', () => { track('app'); flush(); }));
   document.getElementById('mine-off').addEventListener('click', () => setMine(null));
   new IntersectionObserver((en) => en[0].isIntersecting && showMore(), { rootMargin: '600px' }).observe(document.getElementById('more'));
   paintMine();
@@ -171,7 +184,7 @@ async function refresh() {
   const list = sorted(next.photos), keep = new Set(list.map((p) => p.id));
   const have = new Set(all.map((p) => p.id));
   const removed = all.some((p) => !keep.has(p.id));
-  const changed = ['logo', 'name', 'date', 'faces', 'share'].some((k) => next[k] !== album[k]);
+  const changed = ['logo', 'name', 'date', 'faces', 'share', 'promo'].some((k) => next[k] !== album[k]);
   const fresh = list.filter((p) => !have.has(p.id));
   album = next;
   all = list;

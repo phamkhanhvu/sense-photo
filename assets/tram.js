@@ -282,6 +282,7 @@ function renderEvent() {
         <div class="card"><h2>Cho khách</h2>
           <label class="set check"><input type="checkbox" id="s-faces"${s.faces ? ' checked' : ''}> Cho khách tìm ảnh bằng selfie</label>
           <p class="note">Khi bật, trạm lưu đặc trưng khuôn mặt của ảnh xử lý từ lúc này để khách bấm "Tìm ảnh có tôi". Nên thông báo việc này cho khách tại sự kiện.</p>
+          <label class="set check"><input type="checkbox" id="s-promo"${s.promo !== false ? ' checked' : ''}> Hiện banner tải app DalatEvent trong album</label>
           <label class="set"><span>Câu chia sẻ kèm ảnh (hashtag, tên chương trình)</span><input type="text" id="s-share" maxlength="200" value="${esc(s.share || '')}" placeholder="#TenSuKien #SenseGroup" style="width:100%"></label>
           ${S.status.admin ? `<label class="set"><span>Tự xoá ảnh khỏi hosting</span><select id="s-keepDays">${opt(0, s.keepDays, 'Không tự xoá')}${opt(7, s.keepDays, 'Sau 7 ngày')}${opt(30, s.keepDays, 'Sau 30 ngày')}${opt(90, s.keepDays, 'Sau 90 ngày')}</select></label>
           <p class="note">Tính từ lần cuối có ảnh mới. Hết hạn thì ảnh trên hosting bị xoá hẳn; bản trên Google Drive vẫn còn. Nếu sự kiện đã nối Drive mà còn ảnh chưa chép sang, ảnh được giữ thêm, tối đa 30 ngày.</p>` : ''}
@@ -327,6 +328,7 @@ function renderEvent() {
   for (const id of ['tone', 'eyes']) $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, e.target.checked));
   $('#s-faces').addEventListener('change', (e) => { setSetting('faces', e.target.checked); if (e.target.checked) loadFaceId().then(paintFace); paintFace(); });
   $('#s-share').addEventListener('change', (e) => setSetting('share', e.target.value.trim()));
+  $('#s-promo').addEventListener('change', (e) => setSetting('promo', e.target.checked));
   if ($('#s-keepDays')) $('#s-keepDays').addEventListener('change', (e) => setSetting('keepDays', +e.target.value));
   for (const kind of Object.keys(ASSETS)) {
     $(`#${kind}-file`).addEventListener('change', (e) => uploadAsset(kind, e));

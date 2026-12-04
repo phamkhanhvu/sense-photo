@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.4.2';
+const VERSION = '1.5.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -234,7 +234,7 @@ function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
-        'faces' => false, 'share' => '', 'keepDays' => 7];
+        'faces' => false, 'share' => '', 'keepDays' => 7, 'promo' => true];
 }
 function clean_settings($in): array
 {
@@ -251,6 +251,7 @@ function clean_settings($in): array
     $s['logoScale'] = max(5, min(40, (int) ($in['logoScale'] ?? 14)));
     $s['logoOpacity'] = max(20, min(100, (int) ($in['logoOpacity'] ?? 100)));
     $s['faces'] = !empty($in['faces']);
+    $s['promo'] = !array_key_exists('promo', $in) || !empty($in['promo']); // banner tải app DalatEvent trong album
     $share = trim((string) preg_replace('/\s+/u', ' ', (string) ($in['share'] ?? '')));
     $s['share'] = function_exists('mb_substr') ? mb_substr($share, 0, 200, 'UTF-8') : substr($share, 0, 200);
     $kd = (int) ($in['keepDays'] ?? 7);
@@ -270,7 +271,7 @@ function rebuild_album(array $ev, array $photos): void
     $doc = [
         'v' => 1, 'code' => $ev['code'], 'slug' => (string) ($ev['slug'] ?? ''),
         'name' => $ev['name'], 'date' => $ev['date'], 'logo' => (int) ($ev['logo'] ?? 0),
-        'faces' => $st['faces'], 'share' => $st['share'],
+        'faces' => $st['faces'], 'share' => $st['share'], 'promo' => $st['promo'],
         'updated' => (int) round(microtime(true) * 1000), 'photos' => $list,
     ];
     if (!empty($ev['expired'])) { $doc['expired'] = true; $doc['photos'] = []; $doc['faces'] = false; }
@@ -700,7 +701,7 @@ switch ($a) {
         $code = is_array($j) ? ($j['e'] ?? '') : '';
         if (!valid_code($code) || !is_dir(ev_dir($code))) out(['ok' => true]);
         $n = [];
-        foreach (['open', 'view', 'save', 'share', 'find'] as $k) {
+        foreach (['open', 'view', 'save', 'share', 'find', 'app'] as $k) {
             $v = (int) ($j['n'][$k] ?? 0);
             if ($v > 0) $n[$k] = min($v, 500);
         }
@@ -726,7 +727,7 @@ switch ($a) {
         $ev = get_event();
         need_event_access($ev);
         $ph = photos($ev['code']);
-        $tot = ['open' => 0, 'view' => 0, 'save' => 0, 'share' => 0, 'find' => 0];
+        $tot = ['open' => 0, 'view' => 0, 'save' => 0, 'share' => 0, 'find' => 0, 'app' => 0];
         $vis = []; $hours = []; $pp = [];
         $f = ev_dir($ev['code']) . '/hits.php';
         if (is_file($f) && ($h = fopen($f, 'r'))) {
@@ -740,7 +741,7 @@ switch ($a) {
                     $c = (int) ($j['n'][$k] ?? 0);
                     if (!$c) continue;
                     $tot[$k] += $c;
-                    if (!isset($hours[$hk])) $hours[$hk] = ['open' => 0, 'view' => 0, 'save' => 0, 'share' => 0, 'find' => 0];
+                    if (!isset($hours[$hk])) $hours[$hk] = ['open' => 0, 'view' => 0, 'save' => 0, 'share' => 0, 'find' => 0, 'app' => 0];
                     $hours[$hk][$k] += $c;
                 }
                 foreach ((array) ($j['p'] ?? []) as $id => $a) {

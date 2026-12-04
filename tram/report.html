@@ -92,6 +92,7 @@ function render(d) {
     ['Lượt chia sẻ', t.share],
   ];
   if (t.find) tiles.push(['Lượt tìm ảnh bằng selfie', t.find]);
+  if (t.app) tiles.push(['Lượt bấm banner app DalatEvent', t.app]);
 
   // ngày cao điểm: ngày có nhiều lượt xem ảnh nhất
   const days = {};
