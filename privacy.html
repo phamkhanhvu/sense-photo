@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Chính sách quyền riêng tư | Sense AI Photo</title>
+<style>
+  :root { --ink: #0e2a1f; --muted: #5d6a63; --gold: #b8975a; --hair: #e6e1d6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.7 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 22px 64px; }
+  h1 { font-size: 30px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.01em; }
+  h2 { font-size: 19px; margin: 36px 0 8px; padding-top: 22px; border-top: 1px solid var(--hair); }
+  p, li { color: #24382f; }
+  ul { padding-left: 20px; }
+  li { margin: 6px 0; }
+  .meta { color: var(--muted); margin: 0 0 28px; }
+  a { color: #1b4331; text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  footer { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--hair); color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chính sách quyền riêng tư của Sense AI Photo</h1>
+  <p class="meta">Áp dụng từ ngày 05/12/2026. Đơn vị vận hành: Sense Group (Giác Quan Đà Lạt).</p>
+
+  <p>Sense AI Photo là hệ thống ảnh sự kiện của Sense Group, chạy tại <a href="https://sensegroup.vn/photo/">sensegroup.vn/photo</a>. Nhân viên Sense chụp ảnh tại sự kiện, hệ thống chỉnh ảnh và đăng lên một album để khách xem, tải và chia sẻ. Trang này giải thích hệ thống thu những gì, dùng vào việc gì và giữ trong bao lâu.</p>
+
+  <h2>Hệ thống lưu những gì</h2>
+  <ul>
+    <li><strong>Ảnh sự kiện</strong> do nhân viên Sense chụp, đã chỉnh và có thể gắn logo hoặc khung của sự kiện.</li>
+    <li><strong>Đặc trưng khuôn mặt</strong> (một dãy 128 con số cho mỗi khuôn mặt trong ảnh), chỉ khi sự kiện bật tính năng tìm ảnh bằng selfie. Dãy số này dùng để so khớp, không dựng lại được thành ảnh, và được giữ ở nơi người ngoài không truy cập được.</li>
+    <li><strong>Số liệu xem album</strong>: số lượt mở album, xem, lưu, chia sẻ ảnh. Mỗi trình duyệt được gắn một mã ngẫu nhiên để đếm số người xem; hệ thống không lưu tên, số điện thoại, email hay vị trí của khách.</li>
+    <li>Địa chỉ IP chỉ được dùng tạm thời để chặn đoán mật khẩu ở trang quản trị.</li>
+  </ul>
+
+  <h2>Tìm ảnh bằng selfie</h2>
+  <p>Khi khách bấm "Tìm ảnh có tôi", ảnh selfie được xử lý ngay trên điện thoại của khách. Chỉ dãy 128 con số được gửi lên máy chủ để so với ảnh trong album; ảnh selfie không được gửi đi và không được lưu. Tính năng có thể sót hoặc nhầm người, nhất là với mặt nhỏ, nghiêng hay đeo khẩu trang.</p>
+
+  <h2>Google Drive</h2>
+  <p>Sense AI Photo dùng Google Drive theo hai cách:</p>
+  <ul>
+    <li><strong>Lưu bản sao ảnh</strong> vào Google Drive của Sense Group. Hệ thống chỉ xin quyền <em>drive.file</em>: tạo thư mục, tải ảnh lên và xem lại đúng những tệp do chính Sense AI Photo tạo ra. Hệ thống không đọc, sửa hay xoá bất kỳ tệp nào khác trong Drive.</li>
+    <li><strong>Lấy ảnh từ một thư mục Drive</strong> mà nhân viên Sense dán link vào trạm xử lý. Thư mục đó phải đang chia sẻ công khai bằng đường liên kết; hệ thống chỉ đọc ảnh trong thư mục ấy.</li>
+  </ul>
+  <p>Quyền truy cập Google chỉ dùng trong trình duyệt của nhân viên Sense đang mở trạm và hết hạn sau khoảng một giờ. Hệ thống không lưu mật khẩu Google, không chia sẻ dữ liệu Google với bên thứ ba và không dùng dữ liệu đó cho quảng cáo hay để huấn luyện mô hình AI. Việc dùng dữ liệu nhận từ Google API tuân theo <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Chính sách dữ liệu người dùng của Google API Services</a>, kể cả các yêu cầu về Sử dụng giới hạn (Limited Use).</p>
+
+  <h2>Giữ trong bao lâu</h2>
+  <ul>
+    <li>Ảnh trên sensegroup.vn tự xoá sau 7 ngày kể từ lần cập nhật cuối của sự kiện (thời hạn có thể khác nếu đơn vị tổ chức yêu cầu). Đặc trưng khuôn mặt và số liệu xem bị xoá cùng lúc.</li>
+    <li>Bản sao trên Google Drive của Sense Group được giữ để giao ảnh cho đơn vị tổ chức sự kiện, và được xoá khi đơn vị tổ chức yêu cầu.</li>
+  </ul>
+
+  <h2>Quyền của bạn</h2>
+  <p>Bạn muốn gỡ ảnh có mình, hoặc xoá dữ liệu liên quan đến mình? Báo nhân viên Sense ngay tại sự kiện để ảnh được ẩn, hoặc gửi email tới <a href="mailto:media.sense.dalat@gmail.com">media.sense.dalat@gmail.com</a> kèm tên sự kiện và ảnh cần gỡ. Sense Group xử lý trong vòng 3 ngày làm việc.</p>
+
+  <h2>Liên hệ</h2>
+  <p>Sense Group (Giác Quan Đà Lạt), Đà Lạt, Lâm Đồng. Website <a href="https://www.sensegroup.vn">www.sensegroup.vn</a>. Email <a href="mailto:media.sense.dalat@gmail.com">media.sense.dalat@gmail.com</a>.</p>
+
+  <footer>Khi chính sách thay đổi, ngày áp dụng ở đầu trang sẽ được cập nhật.</footer>
+</main>
+</body>
+</html>

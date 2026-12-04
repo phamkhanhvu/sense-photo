@@ -109,6 +109,7 @@ function render() {
       <div class="sign" aria-hidden="true"></div>
       <p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p>
       <p>Bạn muốn gỡ ảnh có mình? Báo nhân viên Sense tại sự kiện, ảnh sẽ được ẩn ngay.</p>
+      <p><a href="${ROOT}privacy.html">Chính sách quyền riêng tư</a></p>
     </footer>`;
   shown = 0;
   document.getElementById('grid').addEventListener('click', (e) => {
