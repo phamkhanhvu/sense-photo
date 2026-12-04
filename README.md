@@ -27,3 +27,7 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 - Ngưỡng lọc ảnh mờ là giá trị khởi đầu, cần chỉnh lại sau khi chạy với ảnh thật của máy ảnh đang dùng.
 - Ảnh lưu trên hosting. Mỗi sự kiện khoảng 0,5–1 GB cho 1.000 ảnh; nên xoá sự kiện cũ sau khi giao ảnh.
 - Chưa có: đồng bộ Google Drive, tìm ảnh theo khuôn mặt, tải cả album thành một file.
+
+## Triển khai
+
+Repo này được Plesk Git của sensegroup.vn kéo về thư mục `/sensegroup.vn/photo` (nhánh `main`, chế độ tự động). GitHub có webhook báo cho Plesk mỗi lần push, nên chỉ cần push lên `main` là trang tự cập nhật. Thư mục `data/` trên hosting không nằm trong git và không bị đụng tới khi cập nhật.
