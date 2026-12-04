@@ -101,11 +101,11 @@ function render() {
       <p class="hint">Chạm vào ảnh để xem lớn, lưu về máy hoặc chia sẻ. Ảnh mới sẽ tự hiện lên.</p>
       ${album.faces ? '<button class="btn primary" id="find" style="margin-top:14px">Tìm ảnh có tôi</button>' : ''}
     </header>
-    ${album.promo ? promoTop() : ''}
+    ${album.promo !== false ? promoTop() : ''}
     <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
     <section class="grid" id="grid" aria-label="Ảnh sự kiện"></section>
     <div id="more"></div>
-    ${album.promo ? promoPoster() : ''}
+    ${album.promo !== false ? promoPoster() : ''}
     <footer class="album-foot">
       <p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p>
       <p>Bạn muốn gỡ ảnh có mình? Báo nhân viên Sense tại sự kiện, ảnh sẽ được ẩn ngay.</p>
@@ -184,7 +184,7 @@ async function refresh() {
   const list = sorted(next.photos), keep = new Set(list.map((p) => p.id));
   const have = new Set(all.map((p) => p.id));
   const removed = all.some((p) => !keep.has(p.id));
-  const changed = ['logo', 'name', 'date', 'faces', 'share', 'promo'].some((k) => next[k] !== album[k]);
+  const changed = ['logo', 'name', 'date', 'faces', 'share'].some((k) => next[k] !== album[k]) || (next.promo !== false) !== (album.promo !== false);
   const fresh = list.filter((p) => !have.has(p.id));
   album = next;
   all = list;
