@@ -161,7 +161,11 @@ async function viewEvents() {
         <button class="btn danger" data-del="${ev.code}">Xoá</button>
       </div>`).join('') : '<div class="blank">Chưa có sự kiện nào. Tạo sự kiện đầu tiên ở trên.</div>'}
     </div>
-    <p class="note">Tổng dung lượng ảnh đang lưu trên hosting: ${fmtMB(data.bytes)}. Sau mỗi sự kiện, khi đã giao ảnh xong, nên xoá sự kiện cũ để hosting không đầy.</p>
+    <div class="card" style="margin-top:14px"><h2>Dung lượng trên hosting</h2>
+      <p class="note"${data.bytes > data.cap * 0.8 ? ' style="color:var(--orange)"' : ''}>Ảnh sự kiện đang dùng ${fmtMB(data.bytes)} trên giới hạn ${fmtMB(data.cap)}. Chạm giới hạn thì trạm ngừng nhận ảnh mới, để không lấn chỗ các website khác trên cùng hosting.</p>
+      <label class="set" style="max-width:320px"><span>Giới hạn cho ảnh sự kiện</span><select id="cap">${[1, 2, 3, 5, 8, 12].map((g) => `<option value="${g}"${Math.round(data.cap / 1073741824) === g ? ' selected' : ''}>${g} GB</option>`).join('')}</select></label>
+      <p class="note">Mỗi 1.000 ảnh chiếm khoảng 0,4–0,6 GB. Sau khi giao ảnh, tải album về rồi xoá sự kiện cũ để lấy lại chỗ.</p>
+    </div>
   </div>`;
   // ô đường dẫn tự chạy theo tên cho tới khi người dùng tự sửa
   let slugEdited = false;
@@ -174,6 +178,9 @@ async function viewEvents() {
       const r = await api('event_save', { json: { name: $('#name').value, date: $('#date').value, slug: $('#slug').value } });
       openEvent(r.event.code);
     } catch (err) { $('#err').textContent = err.message; }
+  });
+  $('#cap').addEventListener('change', async (e) => {
+    try { await api('cap', { json: { gb: +e.target.value } }); toast('Đã đổi giới hạn dung lượng.'); viewEvents(); } catch (err) { toast(err.message); }
   });
   app.addEventListener('click', onEventsClick);
 }
@@ -205,6 +212,7 @@ async function openEvent(code) {
     return;
   }
   S.event = data.event;
+  S.usage = data.usage || null;
   S.serverPhotos = data.photos;
   S.known = new Set(data.photos.map((p) => p.src).filter(Boolean));
   try { S.rejected = new Set(JSON.parse(ls.get(`sp.rej.${code}`) || '[]')); } catch (e) { S.rejected = new Set(); }
@@ -265,7 +273,7 @@ function renderEvent() {
           <label class="set check"><input type="checkbox" id="s-tone"${s.tone ? ' checked' : ''}> Tự cân sáng ảnh tối hoặc cháy</label>
           <label class="set"><span>Lọc ảnh mờ</span><select id="s-blur">${opt(0, s.blur, 'Tắt')}${opt(1, s.blur, 'Chỉ giữ lại ảnh rất mờ')}${opt(2, s.blur, 'Vừa')}${opt(3, s.blur, 'Kỹ')}</select></label>
           <label class="set check"><input type="checkbox" id="s-eyes"${s.eyes ? ' checked' : ''}> Giữ lại ảnh có người nhắm mắt</label>
-          <label class="set"><span>Cạnh dài của ảnh xuất</span><select id="s-edge">${opt(2048, s.edge, '2048 px (nhẹ, tải nhanh)')}${opt(2560, s.edge, '2560 px')}${opt(3200, s.edge, '3200 px (nét hơn, nặng hơn)')}</select></label>
+          <label class="set"><span>Cạnh dài của ảnh xuất</span><select id="s-edge">${opt(2048, s.edge, '2048 px (nhẹ, đỡ tốn hosting)')}${opt(2560, s.edge, '2560 px')}${opt(3200, s.edge, '3200 px (nét hơn, nặng hơn)')}</select></label>
           <p class="note">Ảnh bị giữ lại nằm ở mục "Cần xem lại", không tự lên album và không bị xoá. Thay đổi ở đây áp dụng cho ảnh xử lý từ lúc này.</p>
         </div>
         <div class="card"><h2>Cho khách</h2>
@@ -291,6 +299,7 @@ function renderEvent() {
         </div>
         <div class="card"><h2>Máy này</h2>
           <p class="note" id="face-state"></p>
+          ${S.usage ? `<p class="note"${S.usage.bytes > S.usage.cap * 0.8 ? ' style="color:var(--orange)"' : ''}>Hosting: ảnh sự kiện đang dùng ${fmtMB(S.usage.bytes)} trên giới hạn ${fmtMB(S.usage.cap)}.</p>` : ''}
           ${ev.key ? `<p class="note">Nhân viên chụp ảnh mở trạm bằng đường dẫn riêng của sự kiện, không cần mật khẩu quản trị. Ai có đường dẫn này đều tải được ảnh lên sự kiện.</p>
           <button class="btn small" id="copy-staff" style="margin-top:10px">Sao chép đường dẫn trạm cho nhân viên</button>` : ''}
         </div>
@@ -606,7 +615,7 @@ async function uploadOne(it) {
       it.result.blob = null;
       return;
     } catch (e) {
-      const temporary = !e.status || e.status >= 500;
+      const temporary = !e.status || (e.status >= 500 && e.status !== 507); // 507 = hết dung lượng cho phép, thử lại ngay cũng vô ích
       if (temporary && attempt < 4) {
         it.note = 'Mạng chập chờn, đang thử lại…';
         paintItem(it);

@@ -36,7 +36,7 @@ Hệ thống trả ảnh ngay tại sự kiện của Sense Group. Chạy trên 
 
 - Mịn da là bộ lọc tách tần số, không phải retouch chuyên nghiệp: làm đều da nhẹ, không xoá mụn rõ hay chỉnh dáng mặt.
 - Ngưỡng lọc ảnh mờ là giá trị khởi đầu, cần chỉnh lại sau khi chạy với ảnh thật của máy ảnh đang dùng.
-- Ảnh lưu trên hosting. Mỗi sự kiện khoảng 0,5–1 GB cho 1.000 ảnh; nên xoá sự kiện cũ sau khi giao ảnh.
+- Ảnh lưu trên hosting dùng chung với các website khác. Ảnh sự kiện có trần dung lượng riêng (mặc định 3 GB, quản trị đổi được ở trang các sự kiện); chạm trần thì trạm ngừng nhận ảnh mới. Mỗi 1.000 ảnh ở cỡ mặc định 2048 px chiếm khoảng 0,4–0,6 GB.
 - Chưa có: đồng bộ Google Drive (cần tạo khoá Google API riêng).
 - Tìm ảnh bằng selfie dùng mô hình nhận diện mã nguồn mở; có thể sót hoặc nhầm người, nhất là với mặt nhỏ, nghiêng hoặc đeo khẩu trang.
 

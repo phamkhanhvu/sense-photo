@@ -5,7 +5,8 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
+const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 define('DATA', dirname(__DIR__) . '/data');
@@ -105,6 +106,28 @@ function cfg()
     if ($c === null) $c = rd(DATA . '/config.php', false);
     return $c;
 }
+function cap_bytes(): int
+{
+    $c = cfg();
+    $gb = is_array($c) ? (float) ($c['capGb'] ?? CAP_DEFAULT_GB) : CAP_DEFAULT_GB;
+    return (int) ($gb * 1073741824);
+}
+/** Tổng dung lượng ảnh của mọi sự kiện đang lưu trên hosting. */
+function total_bytes(array $all): int
+{
+    $sum = 0;
+    foreach ($all as $ev) {
+        if (isset($ev['bytes'])) { $sum += (int) $ev['bytes']; continue; }
+        foreach (photos((string) $ev['code']) as $ph) $sum += (int) ($ph['b'] ?? 0);
+    }
+    return $sum;
+}
+function sum_b(array $photos): int
+{
+    $n = 0;
+    foreach ($photos as $ph) $n += (int) ($ph['b'] ?? 0);
+    return $n;
+}
 function make_token(array $c): string
 {
     $p = 'a.' . (time() + 14 * 86400);
@@ -185,7 +208,7 @@ function photos(string $code): array
 }
 function default_settings(): array
 {
-    return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2560,
+    return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
         'faces' => false, 'share' => '', 'keepDays' => 30];
 }
@@ -258,6 +281,7 @@ function cleanup_expired(): void
         @unlink("$dir/faces.php"); @unlink("$dir/photos.php");
         $all[$k]['expired'] = time();
         $all[$k]['expiredCount'] = count($ph);
+        $all[$k]['bytes'] = 0;
         rebuild_album($all[$k], []);
         $changed = true;
     }
@@ -359,7 +383,18 @@ switch ($a) {
             $list[] = $pe;
         }
         usort($list, function ($x, $y) { return $y['created'] <=> $x['created']; });
-        out(['ok' => true, 'events' => $list, 'bytes' => $total]);
+        out(['ok' => true, 'events' => $list, 'bytes' => $total, 'cap' => cap_bytes()]);
+
+    case 'cap': // quản trị đặt trần dung lượng ảnh sự kiện
+        need_post();
+        need_admin();
+        $gb = (int) p('gb');
+        if (!in_array($gb, [1, 2, 3, 5, 8, 12], true)) fail('Mức giới hạn không hợp lệ.');
+        $lk = lock();
+        $c = cfg();
+        $c['capGb'] = $gb;
+        wr(DATA . '/config.php', $c);
+        out(['ok' => true, 'cap' => $gb * 1073741824]);
 
     case 'event_save':
         need_post();
@@ -417,7 +452,7 @@ switch ($a) {
         $ph = photos($ev['code']);
         $pe = public_event($ev, $ph);
         if (is_admin()) $pe['key'] = $ev['key'];
-        out(['ok' => true, 'event' => $pe, 'photos' => $ph]);
+        out(['ok' => true, 'event' => $pe, 'photos' => $ph, 'usage' => ['bytes' => total_bytes(events()), 'cap' => cap_bytes()]]);
 
     case 'settings':
         need_post();
@@ -481,6 +516,11 @@ switch ($a) {
         $lk = lock();
         $code = $ev['code'];
         $list = photos($code);
+        $all = events();
+        $cap = cap_bytes();
+        if (total_bytes($all) + (int) $f['size'] + (int) $t['size'] > $cap) {
+            fail('Ảnh sự kiện đã dùng hết ' . round($cap / 1073741824, 1) . ' GB được phép trên hosting. Tải album cũ về rồi xoá sự kiện cũ, sau đó bấm "Thử lại".', 507);
+        }
         if ($src !== '') {
             foreach ($list as $ph) {
                 if (($ph['src'] ?? '') === $src) out(['ok' => true, 'id' => $ph['id'], 'dup' => true]);
@@ -501,6 +541,8 @@ switch ($a) {
             'b' => (int) $f['size'] + (int) $t['size'], 'src' => $src,
             'name' => substr(basename((string) ($meta['name'] ?? '')), 0, 120), 'flags' => $flags, 'hidden' => false];
         wr("$dir/photos.php", $list);
+        $all[$code]['bytes'] = sum_b($list);
+        wr(DATA . '/events.php', $all);
         // đặc trưng khuôn mặt (128 byte mỗi mặt) để khách tìm ảnh bằng selfie; chỉ lưu khi sự kiện bật tính năng này
         if (clean_settings($ev['settings'] ?? null)['faces']) {
             $fd = [];
@@ -545,6 +587,9 @@ switch ($a) {
         }
         if (!$found) fail('Không tìm thấy ảnh.', 404);
         wr("$dir/photos.php", $list);
+        $all = events();
+        $all[$code]['bytes'] = sum_b($list);
+        wr(DATA . '/events.php', $all);
         rebuild_album($ev, $list);
         out(['ok' => true]);
 

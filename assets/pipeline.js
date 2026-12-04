@@ -446,7 +446,7 @@ export async function processImage(file, s, assets, maxBytes) {
   if (frame) drawFrame(canvas, frame);
   if (logo) drawLogo(canvas, logo, s);
 
-  let q = 0.9, blob = await toBlob(canvas, q);
+  let q = 0.87, blob = await toBlob(canvas, q);
   while (maxBytes && blob.size > maxBytes && q > 0.6) { q -= 0.08; blob = await toBlob(canvas, q); }
 
   const ts = 480 / Math.max(W, H), tcv = makeCanvas(W * ts, H * ts), tx = ctx2d(tcv);
