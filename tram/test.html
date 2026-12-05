@@ -26,7 +26,7 @@
     <div class="row" style="margin-top:14px">
       <button class="btn primary" id="run-sample">Chạy với ảnh mẫu</button>
       <label class="btn" for="own">Chọn ảnh của mình</label><input type="file" id="own" accept="image/jpeg,image/png" hidden>
-      <label class="muted">Mịn da <select id="retouch"><option value="1">Nhẹ</option><option value="2" selected>Vừa</option><option value="3">Mạnh</option></select></label>
+      <label class="muted" style="display:flex;gap:10px;align-items:center;flex:1;min-width:220px">Mịn da <input type="range" id="skin" min="0" max="100" value="65" style="flex:1;accent-color:#1fae5b"> <output id="skin-v">65</output></label>
     </div>
     <ul id="report" class="muted"><li id="face-line">Đang tải bộ nhận diện khuôn mặt…</li></ul>
     <div class="pair" id="pair" hidden>
@@ -53,7 +53,7 @@ async function run(blob, name) {
   await model;
   while (report.children.length > 1) report.lastChild.remove();
   const idState = await loadFaceId();
-  const s = { retouch: +$('#retouch').value, tone: true, blur: 2, eyes: true, edge: 2560, logoPos: 'br', logoScale: 14, logoOpacity: 100, faces: idState === 'ready' };
+  const s = { look: { auto: true, exp: 0, con: 0, hi: 0, sh: 0, warm: 0, tint: 0, sat: 0, skin: +$('#skin').value }, tone: true, blur: 2, eyes: true, edge: 2560, logoPos: 'br', logoScale: 14, logoOpacity: 100, faces: idState === 'ready' };
   try {
     const r = await processImage(blob, s, null, 6 * 1048576);
     $('#before').src = URL.createObjectURL(blob);
@@ -85,6 +85,7 @@ async function run(blob, name) {
 }
 $('#run-sample').addEventListener('click', async () => run(await (await fetch('../assets/sample.jpg')).blob(), 'Ảnh mẫu'));
 $('#own').addEventListener('change', (e) => e.target.files[0] && run(e.target.files[0], e.target.files[0].name));
+$('#skin').addEventListener('input', (e) => { $('#skin-v').textContent = e.target.value; });
 </script>
 </body>
 </html>
