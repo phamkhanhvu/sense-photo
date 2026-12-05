@@ -172,6 +172,114 @@ function applyLUT(canvas, lut) {
   x.putImageData(img, 0, 0);
 }
 
+// ---------- bộ màu theo máy chụp ----------
+/** Bộ chỉnh trung tính. auto: tự cân sáng; exp, con, hi, sh, warm, tint, sat: -100..100; skin: mịn da 0..100. */
+export const LOOK0 = { auto: true, exp: 0, con: 0, hi: 0, sh: 0, warm: 0, tint: 0, sat: 0, skin: 65 };
+const LOOK_KEYS = ['exp', 'con', 'hi', 'sh', 'warm', 'tint', 'sat'];
+/** Bộ màu dùng cho một máy: bộ riêng của máy đó, không có thì bộ mặc định ('*'), không có nữa thì suy từ cài đặt cũ. */
+export function lookFor(s, cam) {
+  const L = (s && s.looks) || {};
+  if (cam && L[cam]) return { ...LOOK0, ...L[cam] };
+  if (L['*']) return { ...LOOK0, ...L['*'] };
+  return { ...LOOK0, auto: s ? s.tone !== false : true, skin: [0, 40, 65, 90][s && s.retouch != null ? s.retouch : 2] };
+}
+const neutral = (l) => LOOK_KEYS.every((k) => !l[k]);
+/** Ba bảng tra màu (đỏ, lục, lam) gộp cân trắng, phơi sáng, vùng sáng/tối và tương phản; auto là bảng tự cân sáng (nếu có). */
+function lookLUTs(l, auto) {
+  const w = (l.warm || 0) / 100, t = (l.tint || 0) / 100, ev = Math.pow(2, (l.exp || 0) / 100);
+  const gain = [(1 + 0.22 * w) * (1 + 0.07 * t), 1 - 0.14 * t, (1 - 0.22 * w) * (1 + 0.07 * t)];
+  const sh = (l.sh || 0) / 100, hi = (l.hi || 0) / 100, k = (l.con || 0) / 100;
+  return gain.map((g) => {
+    const lut = new Uint8ClampedArray(256);
+    for (let i = 0; i < 256; i++) {
+      const v = auto ? auto[i] : i;
+      let x = Math.pow(Math.pow(v / 255, 2.2) * g * ev, 1 / 2.2);
+      x = clamp(x, 0, 1);
+      x += 0.2 * sh * x * (1 - x) * (1 - x) * 6.75 + 0.2 * hi * x * x * (1 - x) * 6.75;
+      x = clamp(x, 0, 1);
+      if (k > 0) x += (x * x * (3 - 2 * x) - x) * k;
+      else if (k < 0) x += (0.5 - x) * -k * 0.35;
+      lut[i] = Math.round(clamp(x, 0, 1) * 255);
+    }
+    return lut;
+  });
+}
+/** Áp bộ màu lên canvas (không gồm mịn da). auto: bảng tự cân sáng đã tính, hoặc null. */
+function applyLook(canvas, l, auto) {
+  const [R, G, B] = lookLUTs(l, auto), sat = (l.sat || 0) / 100;
+  const x = ctx2d(canvas, true), img = x.getImageData(0, 0, canvas.width, canvas.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    let r = R[d[i]], g = G[d[i + 1]], b = B[d[i + 2]];
+    if (sat) {
+      const L = 0.299 * r + 0.587 * g + 0.114 * b;
+      // tăng thì ưu tiên màu còn nhạt (đỡ cháy màu da), giảm thì giảm đều
+      const kk = sat > 0 ? 1 + sat * (1 - (Math.max(r, g, b) - Math.min(r, g, b)) / 255) : 1 + sat;
+      r = L + (r - L) * kk; g = L + (g - L) * kk; b = L + (b - L) * kk;
+    }
+    d[i] = r; d[i + 1] = g; d[i + 2] = b;
+  }
+  x.putImageData(img, 0, 0);
+}
+/** Xem trước nhanh: chép src sang dst rồi áp bộ màu (không mịn da). */
+export function renderLook(src, dst, l) {
+  dst.width = src.width; dst.height = src.height;
+  const x = ctx2d(dst, true);
+  x.drawImage(src, 0, 0);
+  let auto = null;
+  if (l.auto) { const t = toneLUT(dst); if (t.changed) auto = t.lut; }
+  if (auto || !neutral(l)) applyLook(dst, l, auto);
+}
+
+/** Đọc hãng, đời máy và số thân máy trong EXIF của ảnh JPEG. Trả về { key, label } hoặc null. */
+export async function readCamera(file) {
+  try {
+    const buf = await file.slice(0, 256 * 1024).arrayBuffer(), v = new DataView(buf), n = buf.byteLength;
+    if (n < 4 || v.getUint16(0) !== 0xffd8) return null;
+    let off = 2;
+    while (off + 4 <= n) {
+      const mk = v.getUint16(off), size = v.getUint16(off + 2);
+      if (mk === 0xffda || (mk & 0xff00) !== 0xff00) return null;
+      if (mk === 0xffe1 && v.getUint32(off + 4) === 0x45786966) return parseTiff(v, off + 10, n);
+      off += 2 + size;
+    }
+  } catch (e) { /* ảnh không có EXIF */ }
+  return null;
+}
+function parseTiff(v, T, n) {
+  const le = v.getUint16(T) === 0x4949;
+  const u16 = (o) => v.getUint16(o, le), u32 = (o) => v.getUint32(o, le);
+  const read = (ifd, want) => {
+    const out = {};
+    if (ifd + 2 > n) return out;
+    const cnt = u16(ifd);
+    for (let i = 0; i < cnt; i++) {
+      const e = ifd + 2 + i * 12;
+      if (e + 12 > n) break;
+      const tag = u16(e);
+      if (!want.includes(tag)) continue;
+      const type = u16(e + 2), c = u32(e + 4);
+      if (type === 4) { out[tag] = u32(e + 8); continue; }
+      if (type !== 2) continue;
+      const at = c <= 4 ? e + 8 : T + u32(e + 8);
+      let str = '';
+      for (let j = 0; j < c && at + j < n; j++) { const ch = v.getUint8(at + j); if (!ch) break; str += String.fromCharCode(ch); }
+      out[tag] = str.trim();
+    }
+    return out;
+  };
+  const a = read(T + u32(T + 4), [0x010f, 0x0110, 0x8769]);
+  const make = (a[0x010f] || '').replace(/\s+(CORPORATION|CORP\.?|Co\.?,? ?Ltd\.?|IMAGING|INC\.?)$/i, '').trim();
+  let model = (a[0x0110] || '').trim();
+  if (!model) return null;
+  const brand = make.split(/\s+/)[0] || '';
+  if (brand && !model.toLowerCase().startsWith(brand.toLowerCase())) model = `${brand} ${model}`;
+  let serial = '';
+  if (a[0x8769]) serial = (read(T + a[0x8769], [0xa431])[0xa431] || '').replace(/[^0-9A-Za-z]/g, '');
+  model = model.replace(/[^\p{L}\p{N} ._()+-]/gu, '').slice(0, 50);
+  const tail = serial ? serial.slice(-4) : '';
+  return { key: tail ? `${model} #${tail}` : model, label: tail ? `${model} (thân máy …${tail})` : model };
+}
+
 // ---------- tìm khuôn mặt ----------
 function steps(len, t) {
   if (len <= t) return [0];
@@ -398,15 +506,16 @@ export async function processImage(file, s, assets, maxBytes) {
   const info = { w: W, h: H, faces: 0, closed: 0, sharp: 0, sharpKind: 'scene', tone: null, faceModel: face.state };
   const flags = [];
 
-  if (s.tone) {
-    const t = toneLUT(canvas);
-    info.tone = t.info;
-    if (t.changed) applyLUT(canvas, t.lut);
+  const look = s.look || lookFor(s, '');
+  {
+    let auto = null;
+    if (look.auto) { const t = toneLUT(canvas); info.tone = t.info; if (t.changed) auto = t.lut; }
+    if (auto || !neutral(look)) applyLook(canvas, look, auto);
     await tick();
   }
 
   let faces = null;
-  if (s.eyes || s.retouch > 0 || s.blur > 0 || s.faces) {
+  if (s.eyes || look.skin > 0 || s.blur > 0 || s.faces) {
     try { faces = await detectFaces(canvas); } catch (e) { faces = null; }
   }
   const big = (faces || []).slice().sort((a, b) => b.w * b.h - a.w * a.h);
@@ -434,10 +543,10 @@ export async function processImage(file, s, assets, maxBytes) {
   if (s.faces && big.length && faceId.state === 'ready') fd = await describeFaces(canvas, big);
   info.fd = fd.length;
 
-  if (s.retouch > 0 && big.length) {
+  if (look.skin > 0 && big.length) {
     for (const f of big) {
       if (f.w < W * 0.035 || !f.oval) continue;
-      smoothFace(canvas, f, RETOUCH_AMOUNT[s.retouch]);
+      smoothFace(canvas, f, clamp(look.skin, 0, 100) / 100 * 0.9);
       await tick();
     }
   }

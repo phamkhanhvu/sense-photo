@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.7.1';
+const VERSION = '1.8.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -273,6 +273,21 @@ function clean_settings($in): array
     $s['promo'] = !array_key_exists('promo', $in) || !empty($in['promo']); // banner tải app DalatEvent trong album
     $share = trim((string) preg_replace('/\s+/u', ' ', (string) ($in['share'] ?? '')));
     $s['share'] = function_exists('mb_substr') ? mb_substr($share, 0, 200, 'UTF-8') : substr($share, 0, 200);
+    // bộ màu theo máy chụp: khoá là tên máy ('*' là bộ mặc định cho máy chưa chỉnh riêng)
+    $s['looks'] = new stdClass();
+    $looks = [];
+    foreach ((array) ($in['looks'] ?? []) as $k => $l) {
+        $k = (string) $k;
+        if (!is_array($l) || count($looks) >= 30) continue;
+        if ($k !== '*' && !preg_match('/^[\p{L}\p{N} ._()+#-]{1,60}$/u', $k)) continue;
+        $o = ['auto' => !empty($l['auto'])];
+        foreach (['exp', 'con', 'hi', 'sh', 'warm', 'tint', 'sat'] as $f) $o[$f] = max(-100, min(100, (int) ($l[$f] ?? 0)));
+        $o['skin'] = max(0, min(100, (int) ($l['skin'] ?? 65)));
+        $name = trim((string) ($l['name'] ?? ''));
+        $o['name'] = function_exists('mb_substr') ? mb_substr($name, 0, 80, 'UTF-8') : substr($name, 0, 80);
+        $looks[$k] = $o;
+    }
+    if ($looks) $s['looks'] = $looks;
     $kd = (int) ($in['keepDays'] ?? 7);
     $s['keepDays'] = in_array($kd, [0, 7, 30, 90], true) ? $kd : 7;
     return $s;
@@ -609,6 +624,10 @@ switch ($a) {
         $meta = json_decode((string) ($_POST['meta'] ?? '{}'), true);
         if (!is_array($meta)) $meta = [];
         $src = substr((string) ($meta['src'] ?? ''), 0, 300);
+        $cam = (string) ($meta['cam'] ?? '');
+        if (!preg_match('/^[\p{L}\p{N} ._()+#-]{1,60}$/u', $cam)) $cam = '';
+        $camName = function_exists('mb_substr') ? mb_substr((string) ($meta['camName'] ?? ''), 0, 80, 'UTF-8') : '';
+        $replace = !empty($meta['replace']);
 
         $lk = lock();
         $code = $ev['code'];
@@ -618,12 +637,21 @@ switch ($a) {
         if (total_bytes($all) + (int) $f['size'] + (int) $t['size'] > $cap) {
             fail('Ảnh sự kiện đã dùng hết ' . round($cap / 1073741824, 1) . ' GB được phép trên hosting. Tải album cũ về rồi xoá sự kiện cũ, sau đó bấm "Thử lại".', 507);
         }
+        $dir = ev_dir($code);
+        $old = null;
         if ($src !== '') {
-            foreach ($list as $ph) {
-                if (($ph['src'] ?? '') === $src) out(['ok' => true, 'id' => $ph['id'], 'dup' => true]);
+            foreach ($list as $i => $ph) {
+                if (($ph['src'] ?? '') !== $src) continue;
+                if (!$replace) out(['ok' => true, 'id' => $ph['id'], 'dup' => true]);
+                // chỉnh lại ảnh đã đăng: ảnh mới thay ảnh cũ, mang mã mới để máy khách không giữ ảnh cũ trong bộ nhớ đệm
+                $old = $ph;
+                array_splice($list, $i, 1);
+                @unlink("$dir/f/{$ph['id']}.jpg");
+                @unlink("$dir/t/{$ph['id']}.jpg");
+                if (is_file("$dir/faces.php")) { $fc = rd("$dir/faces.php", []); unset($fc[$ph['id']]); wr("$dir/faces.php", $fc); }
+                break;
             }
         }
-        $dir = ev_dir($code);
         ensure_dir($dir); ensure_dir($dir . '/f'); ensure_dir($dir . '/t');
         do { $id = bin2hex(random_bytes(6)); } while (is_file("$dir/f/$id.jpg"));
         if (!move_uploaded_file($f['tmp_name'], "$dir/f/$id.jpg") || !move_uploaded_file($t['tmp_name'], "$dir/t/$id.jpg")) {
@@ -636,7 +664,8 @@ switch ($a) {
         if ($shot <= 0 || $shot > time() + 86400) $shot = time();
         $list[] = ['id' => $id, 'w' => (int) $fi[0], 'h' => (int) $fi[1], 'shot' => $shot, 'up' => time(),
             'b' => (int) $f['size'] + (int) $t['size'], 'src' => $src,
-            'name' => substr(basename((string) ($meta['name'] ?? '')), 0, 120), 'flags' => $flags, 'hidden' => false];
+            'name' => substr(basename((string) ($meta['name'] ?? '')), 0, 120), 'flags' => $flags, 'hidden' => $old ? !empty($old['hidden']) : false,
+            'cam' => $cam, 'camName' => $camName];
         wr("$dir/photos.php", $list);
         $all[$code]['bytes'] = sum_b($list);
         wr(DATA . '/events.php', $all);
@@ -654,7 +683,7 @@ switch ($a) {
             }
         }
         rebuild_album($ev, $list);
-        out(['ok' => true, 'id' => $id]);
+        out(['ok' => true, 'id' => $id, 'replaced' => $old ? $old['id'] : null]);
 
     case 'photo_update':
     case 'photo_delete':

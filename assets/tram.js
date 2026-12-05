@@ -1,6 +1,6 @@
 // Trạm xử lý ảnh: mở trên Chrome ở máy tính tại sự kiện.
 // Theo dõi thư mục ảnh → lọc ảnh lỗi → chỉnh → chèn logo → đưa lên album cho khách.
-import { processImage, loadFaceModel, face, loadFaceId, faceId } from './pipeline.js?v=3';
+import { processImage, loadFaceModel, face, loadFaceId, faceId, LOOK0, lookFor, renderLook, readCamera } from './pipeline.js?v=4';
 import { ZipWriter } from './zip.js?v=3';
 import { drive, connect, tokenValid, ensureFolder, folderAlive, uploadFile } from './drive.js?v=5';
 import { GOOGLE_ACCOUNT } from './config.js?v=5';
@@ -291,9 +291,16 @@ function renderEvent() {
           <p class="note">Màn hình trình chiếu: mở trên máy nối LED hoặc máy chiếu, ảnh mới tự chạy kèm mã QR.</p>
         </div>
         <div class="card"><h2>Google Drive</h2><div id="drive-box"></div></div>
-        <div class="card"><h2>Cách chỉnh ảnh</h2>
-          <label class="set"><span>Mịn da</span><select id="s-retouch">${opt(0, s.retouch, 'Tắt')}${opt(1, s.retouch, 'Nhẹ')}${opt(2, s.retouch, 'Vừa')}${opt(3, s.retouch, 'Mạnh')}</select></label>
-          <label class="set check"><input type="checkbox" id="s-tone"${s.tone ? ' checked' : ''}> Tự cân sáng ảnh tối hoặc cháy</label>
+        <div class="card" id="look-card"><h2>Màu ảnh theo máy chụp</h2>
+          <p class="note">Mỗi máy chụp có một bộ chỉnh riêng, trạm nhận ra máy qua thông tin trong ảnh. Máy chưa chỉnh riêng dùng bộ mặc định.</p>
+          <label class="set"><span>Bộ đang chỉnh</span><select id="lk-cam"></select></label>
+          <div class="lk-prev" id="lk-prev"><canvas id="lk-canvas" hidden></canvas><p class="note" id="lk-empty">Chưa có ảnh mẫu của máy này. Bấm "Chọn ảnh mẫu", hoặc đưa ảnh vào trạm rồi quay lại đây.</p></div>
+          <div class="row" style="margin-top:10px"><button class="btn small" id="lk-hold" disabled>Giữ để xem ảnh gốc</button><label class="btn small" for="lk-file">Chọn ảnh mẫu</label><input type="file" id="lk-file" accept="image/jpeg,image/png" hidden></div>
+          <div id="lk-sliders"></div>
+          <label class="set check"><input type="checkbox" id="lk-auto"> Tự cân sáng ảnh tối hoặc cháy (trước khi áp bộ chỉnh)</label>
+          <div class="row" style="margin-top:14px"><button class="btn primary" id="lk-save">Lưu cho máy này</button><button class="btn small" id="lk-zero">Đưa về 0</button><button class="btn small" id="lk-undo">Về như đã lưu</button></div>
+          <button class="btn small" id="lk-redo" style="margin-top:10px" hidden></button>
+          <p class="note" id="lk-state"></p>
           <label class="set"><span>Lọc ảnh mờ</span><select id="s-blur">${opt(0, s.blur, 'Tắt')}${opt(1, s.blur, 'Chỉ giữ lại ảnh rất mờ')}${opt(2, s.blur, 'Vừa')}${opt(3, s.blur, 'Kỹ')}</select></label>
           <label class="set check"><input type="checkbox" id="s-eyes"${s.eyes ? ' checked' : ''}> Giữ lại ảnh có người nhắm mắt</label>
           <label class="set"><span>Cạnh dài của ảnh xuất</span><select id="s-edge">${opt(2048, s.edge, '2048 px (nhẹ, đỡ tốn hosting)')}${opt(2560, s.edge, '2560 px')}${opt(3200, s.edge, '3200 px (nét hơn, nặng hơn)')}</select></label>
@@ -347,10 +354,11 @@ function renderEvent() {
   $('#copy').addEventListener('click', () => copy(albumUrl(), 'Đã sao chép đường dẫn album.'));
   $('#print').addEventListener('click', printQR);
   if ($('#copy-staff')) $('#copy-staff').addEventListener('click', () => copy(new URL(`./?e=${ev.code}#k=${ev.key}`, location.href).href, 'Đã sao chép đường dẫn trạm.'));
-  for (const id of ['retouch', 'blur', 'edge', 'logoPos', 'logoScale', 'logoOpacity']) {
+  initLooks();
+  for (const id of ['blur', 'edge', 'logoPos', 'logoScale', 'logoOpacity']) {
     $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, id === 'logoPos' ? e.target.value : +e.target.value));
   }
-  for (const id of ['tone', 'eyes']) $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, e.target.checked));
+  for (const id of ['eyes']) $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, e.target.checked));
   $('#s-faces').addEventListener('change', (e) => { setSetting('faces', e.target.checked); if (e.target.checked) loadFaceId().then(paintFace); paintFace(); });
   $('#s-share').addEventListener('change', (e) => setSetting('share', e.target.value.trim()));
   $('#s-promo').addEventListener('change', (e) => setSetting('promo', e.target.checked));
@@ -661,6 +669,174 @@ async function startDriveSource(folder, silent) {
   scanDriveSource();
 }
 
+// ---------- màu ảnh theo máy chụp ----------
+const SLIDERS = [
+  ['exp', 'Độ sáng', -100, 100], ['con', 'Tương phản', -100, 100], ['hi', 'Vùng sáng', -100, 100], ['sh', 'Vùng tối', -100, 100],
+  ['warm', 'Nhiệt độ màu (lạnh ↔ ấm)', -100, 100], ['tint', 'Sắc màu (xanh lá ↔ hồng)', -100, 100], ['sat', 'Độ đậm màu', -100, 100], ['skin', 'Mịn da', 0, 100],
+];
+const LK = { cam: '*', drafts: new Map(), base: null, baseFor: '', sample: null, raf: 0, fullTimer: 0, fullSeq: 0 };
+const looks = () => S.event.settings.looks || {};
+const camName = (key) => (key === '*' ? 'Mặc định (máy chưa chỉnh riêng)' : (looks()[key] && looks()[key].name) || (LK.extraNames || {})[key] || [...S.items.values()].map((i) => i.cam).find((c) => c && c.key === key)?.label || (S.serverPhotos.find((p) => p.cam === key) || {}).camName || key);
+/** Các máy đã gặp: trong album, trong phiên này, và máy đã lưu bộ chỉnh. */
+function cameras() {
+  const m = new Map();
+  const add = (k, n) => { if (k) m.set(k, (m.get(k) || 0) + n); };
+  for (const p of S.serverPhotos) add(p.cam, 1);
+  for (const it of S.items.values()) if (it.cam && !S.known.has(it.key)) add(it.cam.key, 1);
+  for (const k of Object.keys(looks())) if (k !== '*' && !m.has(k)) m.set(k, 0);
+  return m;
+}
+function noteCamera(it) {
+  if (!$('#lk-cam')) return;
+  const key = it.cam && it.cam.key;
+  if (key && ![...$('#lk-cam').options].some((o) => o.value === key)) paintCams();
+}
+function paintCams() {
+  const sel = $('#lk-cam');
+  if (!sel) return;
+  const L = looks(), cams = cameras();
+  let html = `<option value="*">${esc(camName('*'))}${L['*'] ? ', đã lưu' : ''}</option>`;
+  for (const [k, n] of cams) html += `<option value="${esc(k)}">${esc(camName(k))}${L[k] ? ', đã lưu' : ', đang dùng mặc định'}${n ? ` (${num(n)} ảnh)` : ''}</option>`;
+  sel.innerHTML = html;
+  sel.value = cams.has(LK.cam) || LK.cam === '*' ? LK.cam : '*';
+}
+const saved = (cam) => (cam === '*' ? lookFor({ ...S.event.settings, looks: { '*': looks()['*'] } }, '') : looks()[cam] ? { ...LOOK0, ...looks()[cam] } : lookFor(S.event.settings, ''));
+const draft = () => { if (!LK.drafts.has(LK.cam)) LK.drafts.set(LK.cam, saved(LK.cam)); return LK.drafts.get(LK.cam); };
+const same = (a, b) => ['auto', ...SLIDERS.map((x) => x[0])].every((k) => (k === 'auto' ? !!a[k] === !!b[k] : (+a[k] || 0) === (+b[k] || 0)));
+function paintLookForm() {
+  const d = draft();
+  $('#lk-sliders').innerHTML = SLIDERS.map(([k, label, min, max]) => `<label class="set slide"><span>${label}<output id="lk-${k}-v">${d[k] > 0 && min < 0 ? '+' : ''}${d[k]}</output></span><input type="range" id="lk-${k}" min="${min}" max="${max}" step="1" value="${d[k]}"></label>`).join('');
+  $('#lk-auto').checked = !!d.auto;
+  paintLookState();
+}
+function paintLookState() {
+  const d = draft(), dirty = !same(d, saved(LK.cam)), isSaved = LK.cam === '*' ? !!looks()['*'] : !!looks()[LK.cam];
+  $('#lk-save').textContent = LK.cam === '*' ? 'Lưu làm bộ mặc định' : 'Lưu cho máy này';
+  $('#lk-undo').disabled = !dirty;
+  $('#lk-state').textContent = dirty ? 'Có thay đổi chưa lưu. Ảnh chỉ được chỉnh theo bộ này sau khi bấm lưu.'
+    : isSaved ? 'Đã lưu. Ảnh mới của máy này được chỉnh theo bộ này.' : LK.cam === '*' ? 'Đang dùng cài đặt sẵn của trạm.' : 'Máy này chưa có bộ riêng, đang dùng bộ mặc định.';
+  const redo = redoItems(), b = $('#lk-redo');
+  b.hidden = !redo.length || dirty;
+  b.textContent = `Chỉnh lại ${num(redo.length)} ảnh đã xử lý của ${LK.cam === '*' ? 'các máy dùng bộ mặc định' : 'máy này'} trong phiên`;
+}
+/** Ảnh trong phiên này thuộc bộ đang chọn mà trạm còn giữ ảnh gốc (file trên máy hoặc trên Drive). */
+function redoItems() {
+  const L = looks();
+  return [...S.items.values()].filter((it) => (it.file || it.remote) && it.cam !== undefined && ['done', 'review', 'error'].includes(it.status)
+    && (LK.cam === '*' ? !(it.cam && L[it.cam.key]) : it.cam && it.cam.key === LK.cam));
+}
+async function lookSample() {
+  // ảnh mẫu: ảnh chọn tay của bộ này, không thì ảnh gần nhất trong phiên thuộc bộ này
+  if (LK.sample && (LK.sample.cam === LK.cam)) return LK.sample;
+  const L = looks();
+  const it = [...S.items.values()].reverse().find((i) => (i.file || i.remote) && i.cam !== undefined
+    && (LK.cam === '*' ? !(i.cam && L[i.cam.key]) : i.cam && i.cam.key === LK.cam));
+  if (!it) return null;
+  const file = it.file || (await gdDownload(it));
+  return { cam: LK.cam, file, id: it.key };
+}
+async function loadLookBase() {
+  if (LK.loading) return;
+  LK.loading = true;
+  try { await loadLookBase2(); } finally { LK.loading = false; }
+}
+async function loadLookBase2() {
+  const cv = $('#lk-canvas'), empty = $('#lk-empty');
+  if (!cv) return;
+  let smp = null;
+  try { smp = await lookSample(); } catch (e) { smp = null; }
+  if (!smp) { LK.base = null; LK.baseFor = ''; cv.hidden = true; empty.hidden = false; $('#lk-hold').disabled = true; return; }
+  if (LK.baseFor === smp.id && LK.base) { drawLook(); return; }
+  const bmp = await createImageBitmap(smp.file, { imageOrientation: 'from-image' });
+  const sc = Math.min(1, 1100 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close && bmp.close();
+  LK.base = c; LK.baseFor = smp.id; LK.sampleFile = smp.file;
+  cv.hidden = false; empty.hidden = true; $('#lk-hold').disabled = false;
+  drawLook(); fullLook();
+}
+function drawLook() {
+  if (!LK.base) return;
+  cancelAnimationFrame(LK.raf);
+  LK.raf = requestAnimationFrame(() => renderLook(LK.base, $('#lk-canvas'), draft()));
+}
+/** Mịn da cần dò khuôn mặt nên chỉ chạy khi thả tay khỏi thanh kéo. */
+function fullLook() {
+  clearTimeout(LK.fullTimer);
+  if (!LK.base || !LK.sampleFile || draft().skin <= 0 || face.state !== 'ready') return;
+  const seq = ++LK.fullSeq;
+  LK.fullTimer = setTimeout(async () => {
+    try {
+      const r = await processImage(LK.sampleFile, { ...S.event.settings, look: draft(), edge: 1100, blur: 0, eyes: false, faces: false }, {}, 0);
+      if (seq !== LK.fullSeq) return;
+      const bmp = await createImageBitmap(r.blob), cv = $('#lk-canvas');
+      cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0);
+    } catch (e) { /* giữ bản xem nhanh */ }
+  }, 350);
+}
+function initLooks() {
+  LK.cam = '*'; LK.drafts = new Map(); LK.base = null; LK.baseFor = ''; LK.sample = null; LK.extraNames = {}; LK.loading = false;
+  paintCams(); paintLookForm(); loadLookBase();
+  $('#lk-cam').addEventListener('change', (e) => { LK.cam = e.target.value; LK.fullSeq++; paintLookForm(); loadLookBase(); });
+  $('#lk-sliders').addEventListener('input', (e) => {
+    const k = e.target.id.slice(3);
+    draft()[k] = +e.target.value;
+    $(`#lk-${k}-v`).textContent = `${+e.target.value > 0 && k !== 'skin' ? '+' : ''}${e.target.value}`;
+    LK.fullSeq++; drawLook(); paintLookState();
+  });
+  $('#lk-sliders').addEventListener('change', fullLook);
+  $('#lk-sliders').addEventListener('dblclick', (e) => { // bấm đúp vào thanh kéo để đưa về 0
+    if (e.target.type !== 'range') return;
+    const k = e.target.id.slice(3); draft()[k] = k === 'skin' ? LOOK0.skin : 0; paintLookForm(); drawLook(); fullLook();
+  });
+  $('#lk-auto').addEventListener('change', (e) => { draft().auto = e.target.checked; LK.fullSeq++; drawLook(); fullLook(); paintLookState(); });
+  $('#lk-zero').addEventListener('click', () => { LK.drafts.set(LK.cam, { ...LOOK0, skin: draft().skin, auto: draft().auto }); paintLookForm(); drawLook(); fullLook(); });
+  $('#lk-undo').addEventListener('click', () => { LK.drafts.delete(LK.cam); paintLookForm(); drawLook(); fullLook(); });
+  $('#lk-save').addEventListener('click', async () => {
+    const d = draft(), all = { ...looks(), [LK.cam]: { ...d, name: LK.cam === '*' ? '' : camName(LK.cam) } };
+    const next = { ...S.event.settings, looks: all };
+    try {
+      const r = await api('settings', { e: S.event.code, json: { settings: next } });
+      S.event.settings = (r && r.settings) || next;
+      LK.drafts.delete(LK.cam);
+      toast(LK.cam === '*' ? 'Đã lưu bộ mặc định. Ảnh mới của các máy chưa chỉnh riêng dùng bộ này.' : `Đã lưu bộ chỉnh cho ${camName(LK.cam)}. Ảnh mới của máy này dùng bộ này.`, 5000);
+      paintCams(); paintLookState();
+    } catch (e) { toast(`Chưa lưu được: ${e.message}`); }
+  });
+  $('#lk-redo').addEventListener('click', (e) => confirmClick(e.currentTarget, 'Bấm lần nữa để chỉnh lại', () => {
+    const list = redoItems();
+    for (const it of list) {
+      it.replace = S.known.has(it.key);
+      it.status = 'queued'; it.result = null; it.error = ''; it.retry = null;
+      S.queue.push(it); paintItem(it);
+    }
+    toast(`Đang chỉnh lại ${num(list.length)} ảnh. Ảnh trong album được thay bằng bản mới khi xong.`, 5000);
+    paintStats(); paintLookState(); pump();
+  }));
+  $('#lk-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const cam = await readCamera(f);
+    const key = cam ? cam.key : '*';
+    if (cam && !looks()[key] && ![...$('#lk-cam').options].some((o) => o.value === key)) {
+      // máy mới: cho vào danh sách để chỉnh riêng
+      const o = document.createElement('option'); o.value = key; o.textContent = `${cam.label}, đang dùng mặc định`; $('#lk-cam').appendChild(o);
+      LK.extraNames = { ...(LK.extraNames || {}), [key]: cam.label };
+    }
+    if (!cam) toast('Ảnh này không ghi tên máy chụp, nên dùng làm mẫu cho bộ mặc định.', 5000);
+    LK.cam = key; $('#lk-cam').value = key;
+    LK.sample = { cam: key, file: f, id: `pick|${f.name}|${f.size}|${f.lastModified}` };
+    paintLookForm(); loadLookBase();
+  });
+  const hold = $('#lk-hold'), show = (orig) => { if (!LK.base) return; if (orig) renderLook(LK.base, $('#lk-canvas'), { ...LOOK0, auto: false, skin: 0 }); else { drawLook(); fullLook(); } };
+  hold.addEventListener('pointerdown', () => show(true));
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(ev, () => show(false));
+  hold.addEventListener('keydown', (e) => (e.key === ' ' || e.key === 'Enter') && show(true));
+  hold.addEventListener('keyup', () => show(false));
+}
+
 // ---------- hàng chờ xử lý & tải lên ----------
 const busy = () => S.working || S.queue.length > 0 || S.upActive > 0 || S.upQueue.length > 0;
 function maxBytes() {
@@ -681,7 +857,9 @@ async function pump() {
     if (S.event && S.event.settings.faces && faceId.state !== 'ready' && faceId.state !== 'failed') { await loadFaceId(); paintFace(); }
     if (!S.event || S.event.code !== code) return;
     if (!it.file && it.remote) it.file = await gdDownload(it); // ảnh nằm trên Google Drive: tải về ngay trước khi xử lý
-    const res = await processImage(it.file, S.event.settings, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
+    if (it.cam === undefined) { it.cam = await readCamera(it.file); noteCamera(it); if (!LK.base) loadLookBase(); }
+    const look = lookFor(S.event.settings, it.cam && it.cam.key);
+    const res = await processImage(it.file, { ...S.event.settings, look }, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
     if (!S.event || S.event.code !== code) return;
     if (it.remote) it.file = null; // ảnh gốc vẫn nằm trên Drive, không giữ trong bộ nhớ
     it.result = res;
@@ -718,13 +896,16 @@ async function uploadOne(it) {
     const fd = new FormData();
     fd.append('photo', it.result.blob, 'p.jpg');
     fd.append('thumb', it.result.thumb, 't.jpg');
-    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: it.shot, flags: it.result.flags, fd: it.result.fd || [] }));
+    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: it.shot, flags: it.result.flags, fd: it.result.fd || [],
+      cam: it.cam ? it.cam.key : '', camName: it.cam ? it.cam.label : '', replace: !!it.replace }));
     try {
       const r = await api('upload', { e: code, form: fd });
       it.id = r.id;
       it.status = 'done';
       S.known.add(it.key);
-      if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: it.shot, name: it.name, flags: it.result.flags, hidden: false, src: it.key });
+      if (r.replaced) S.serverPhotos = S.serverPhotos.filter((x) => x.id !== r.replaced);
+      it.replace = false;
+      if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: it.shot, name: it.name, flags: it.result.flags, hidden: false, src: it.key, cam: it.cam ? it.cam.key : '', camName: it.cam ? it.cam.label : '' });
       if (it.remote) it.file = null; // ảnh gốc vẫn nằm trên Drive, không giữ trong bộ nhớ
       if (S.event.drive && drive.state !== 'off') queueDrive(r.id);
       paintDrive();
@@ -876,6 +1057,7 @@ function applyFilter(el) {
   el.hidden = S.tab === 'review' && el.dataset.status !== 'review';
 }
 function paintStats() {
+  if ($('#lk-redo') && S.event) { clearTimeout(LK.stTimer); LK.stTimer = setTimeout(() => { if ($('#lk-redo')) { paintCams(); paintLookState(); } }, 400); }
   if (!$('#n-in')) return;
   const c = { queued: 0, working: 0, uploading: 0, done: 0, review: 0, rejected: 0, error: 0 };
   for (const it of S.items.values()) c[it.status]++;

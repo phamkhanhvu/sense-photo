@@ -52,6 +52,12 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 8px 30px rgba(0, 0, 0, .45); max-width: calc(100vw - 32px);
 }
 
+.lk-prev { margin-top: 12px; border-radius: 10px; background: #050b17; border: 1px solid var(--line); min-height: 120px; display: grid; place-items: center; overflow: hidden; }
+.lk-prev canvas { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; }
+.lk-prev .note { padding: 16px; margin: 0; text-align: center; }
+.set.slide > span { display: flex; justify-content: space-between; gap: 10px; }
+.set.slide output { color: var(--text, #fff); font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+.set.slide input[type="range"] { accent-color: var(--green-2); height: 28px; }
 .update {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 61; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center;
   background: #fff; color: var(--navy); padding: 10px 12px 10px 18px; border-radius: 12px; font-weight: 600;
