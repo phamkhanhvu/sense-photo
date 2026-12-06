@@ -231,6 +231,7 @@ async function openEvent(code) {
   S.gkey = data.gkey || '';
   S.serverPhotos = data.photos;
   S.known = new Set(data.photos.map((p) => p.src).filter(Boolean));
+  S.knownNames = new Set(data.photos.map((p) => p.name).filter(Boolean));
   try { S.rejected = new Set(JSON.parse(ls.get(`sp.rej.${code}`) || '[]')); } catch (e) { S.rejected = new Set(); }
   history.replaceState(null, '', `./?e=${code}`);
   renderEvent();
@@ -537,7 +538,9 @@ function addFile(file, manual) {
   if (!IMG.test(file.name)) { if (manual) toast(`Bỏ qua "${file.name}": chỉ nhận ảnh JPEG hoặc PNG.`); return; }
   const key = keyOf(file);
   if (S.items.has(key)) return;
-  if (S.known.has(key)) { if (manual) toast(`"${file.name}" đã có trong album.`); return; }
+  if (S.known.has(key) || (S.knownNames && S.knownNames.has(file.name))) { if (manual) toast(`"${file.name}" đã có trong album.`); return; }
+  // cùng ảnh đang chờ tải từ Drive: dùng file trên máy, khỏi tải lại từ Drive
+  for (const [k, o] of S.items) if (o.remote && o.name === file.name && (o.status === 'queued' || o.status === 'error')) { o.remote = null; o.file = file; o.key = key; S.items.delete(k); S.items.set(key, o); if (o.status === 'error') { o.status = 'queued'; o.error = ''; S.queue.push(o); paintItem(o); } pump(); return; }
   if (S.rejected.has(key) && !manual) return;
   const it = { key, file, name: file.name, shot: Math.round(file.lastModified / 1000), status: 'queued', result: null, thumbUrl: null, id: null, error: '' };
   S.items.set(key, it);
@@ -554,6 +557,8 @@ async function pickFolder() {
   let dir;
   try { dir = await window.showDirectoryPicker({ mode: 'read' }); } catch (e) { return; }
   S.dir = dir;
+  if (S.gdTimer) { clearInterval(S.gdTimer); S.gdTimer = null; }
+  S.gdPauseUntil = 0;
   S.sizes = new Map();
   S.handled = new Set();
   if (S.timer) clearInterval(S.timer);
@@ -643,7 +648,7 @@ async function scanDriveSource() {
     let fresh = 0;
     for (const f of files) {
       const key = `gd|${f.id}|${f.modifiedTime}`;
-      if (S.items.has(key) || S.known.has(key) || S.rejected.has(key)) continue;
+      if (S.items.has(key) || S.known.has(key) || S.rejected.has(key) || (S.knownNames && S.knownNames.has(f.name)) || [...S.items.values()].some((o) => o.name === f.name)) continue;
       const it = { key, file: null, remote: { id: f.id }, name: f.name, shot: Math.round(Date.parse(f.modifiedTime) / 1000) || Math.round(Date.now() / 1000), status: 'queued', result: null, thumbUrl: null, id: null, error: '' };
       S.items.set(key, it);
       S.queue.push(it);
@@ -956,7 +961,7 @@ async function uploadOne(it) {
       const r = await api('upload', { e: code, form: fd });
       it.id = r.id;
       it.status = 'done';
-      S.known.add(it.key);
+      S.known.add(it.key); if (S.knownNames) S.knownNames.add(it.name);
       if (r.replaced) S.serverPhotos = S.serverPhotos.filter((x) => x.id !== r.replaced);
       it.replace = false;
       if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: it.shot, name: it.name, flags: it.result.flags, hidden: false, src: it.key, cam: it.cam ? it.cam.key : '', camName: it.cam ? it.cam.label : '' });
