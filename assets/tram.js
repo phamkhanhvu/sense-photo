@@ -860,9 +860,14 @@ async function keepAwake() {
 function resumeQueue() {
   if (S.working && S.workingSince && Date.now() - S.workingSince > 180000 && S.workingItem) {
     const it = S.workingItem; S.working = false; S.workingItem = null;
-    if (it.status === 'working') { it.status = 'queued'; S.queue.unshift(it); paintItem(it); }
+    if (it.status === 'working') {
+      it.hangs = (it.hangs || 0) + 1;
+      if (it.hangs >= 2) { it.status = 'error'; it.error = 'Ảnh này xử lý quá lâu, đã bỏ qua.'; it.retry = 'process'; it.tries = 9; }
+      else { it.status = 'queued'; S.queue.push(it); }
+      paintItem(it);
+    }
   }
-  for (const it of S.items.values()) if (it.status === 'error' && it.remote && it.retry === 'process' && (it.tries || 0) < 3) { it.tries = (it.tries || 0) + 1; it.status = 'queued'; it.error = ''; S.queue.push(it); paintItem(it); }
+  if (!(S.gdPauseUntil && Date.now() < S.gdPauseUntil)) for (const it of S.items.values()) if (it.status === 'error' && it.remote && it.retry === 'process' && (it.tries || 0) < 3) { it.tries = (it.tries || 0) + 1; it.status = 'queued'; it.error = ''; S.queue.push(it); paintItem(it); }
   pump(); pumpUpload(); keepAwake();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeQueue(); });
@@ -873,6 +878,7 @@ function maxBytes() {
 }
 async function pump() {
   if (S.working) return;
+  if (S.gdPauseUntil && Date.now() < S.gdPauseUntil) { clearTimeout(S.gdPauseT); S.gdPauseT = setTimeout(pump, S.gdPauseUntil - Date.now() + 500); return; }
   const it = S.queue.shift();
   if (!it) return;
   S.working = true; S.workingSince = Date.now(); S.workingItem = it;
@@ -885,7 +891,25 @@ async function pump() {
     if (face.state === 'idle' || face.state === 'loading') { await loadFaceModel(); paintFace(); }
     if (S.event && S.event.settings.faces && faceId.state !== 'ready' && faceId.state !== 'failed') { await loadFaceId(); paintFace(); }
     if (!S.event || S.event.code !== code) return;
-    if (!it.file && it.remote) it.file = await gdDownload(it); // ảnh nằm trên Google Drive: tải về ngay trước khi xử lý
+    if (!it.file && it.remote) {
+      // ảnh nằm trên Google Drive: tải về ngay trước khi xử lý, giãn nhịp để Google không chặn
+      const gap = 2500 - (Date.now() - (S.gdLast || 0));
+      if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+      S.gdLast = Date.now();
+      try { it.file = await gdDownload(it); S.gdFails = 0; }
+      catch (e) {
+        if (/Failed to fetch|NetworkError|Load failed|quá lâu|mã 429|mã 403/.test(e.message || '')) {
+          S.gdFails = (S.gdFails || 0) + 1;
+          const mins = Math.min(15, 2 * S.gdFails);
+          S.gdPauseUntil = Date.now() + mins * 60000;
+          it.status = 'queued'; S.queue.unshift(it);
+          const el = $('#gd-state');
+          if (el) el.textContent = `Google Drive đang tạm chặn tải ảnh (tải nhiều quá nhanh). Trạm nghỉ ${mins} phút rồi tự chạy tiếp, không cần làm gì. Đừng mở trạm này ở máy khác cùng lúc.`;
+          return;
+        }
+        throw e;
+      }
+    }
     if (it.cam === undefined) { it.cam = await readCamera(it.file); noteCamera(it); if (!LK.base) loadLookBase(); }
     const look = lookFor(S.event.settings, it.cam && it.cam.key);
     const res = await processImage(it.file, { ...S.event.settings, look }, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
