@@ -540,7 +540,7 @@ function addFile(file, manual) {
   if (S.items.has(key)) return;
   if (S.known.has(key) || (S.knownNames && S.knownNames.has(file.name))) { if (manual) toast(`"${file.name}" đã có trong album.`); return; }
   // cùng ảnh đang chờ tải từ Drive: dùng file trên máy, khỏi tải lại từ Drive
-  for (const [k, o] of S.items) if (o.remote && o.name === file.name && (o.status === 'queued' || o.status === 'error')) { o.remote = null; o.file = file; o.key = key; S.items.delete(k); S.items.set(key, o); if (o.status === 'error') { o.status = 'queued'; o.error = ''; S.queue.push(o); paintItem(o); } pump(); return; }
+  for (const [k, o] of S.items) if (o.remote && o.name === file.name && (o.status === 'queued' || o.status === 'error' || (o.status === 'working' && !S.working))) { if (o.status === 'working') { o.status = 'queued'; if (!S.queue.includes(o)) S.queue.push(o); } o.remote = null; o.file = file; o.key = key; S.items.delete(k); S.items.set(key, o); if (o.status === 'error') { o.status = 'queued'; o.error = ''; S.queue.push(o); paintItem(o); } pump(); return; }
   if (S.rejected.has(key) && !manual) return;
   const it = { key, file, name: file.name, shot: Math.round(file.lastModified / 1000), status: 'queued', result: null, thumbUrl: null, id: null, error: '' };
   S.items.set(key, it);
@@ -886,8 +886,10 @@ function maxBytes() {
 }
 async function pump() {
   if (S.working) return;
-  if (S.gdPauseUntil && Date.now() < S.gdPauseUntil) { clearTimeout(S.gdPauseT); S.gdPauseT = setTimeout(pump, S.gdPauseUntil - Date.now() + 500); return; }
-  const it = S.queue.shift();
+  // ảnh đã nằm trên máy thì xử lý trước, không phải chờ Google Drive
+  let li = S.queue.findIndex((x) => x.file && !x.remote);
+  if (li < 0 && S.gdPauseUntil && Date.now() < S.gdPauseUntil) { clearTimeout(S.gdPauseT); S.gdPauseT = setTimeout(pump, S.gdPauseUntil - Date.now() + 500); return; }
+  const it = li >= 0 ? S.queue.splice(li, 1)[0] : S.queue.shift();
   if (!it) return;
   S.working = true; S.workingSince = Date.now(); S.workingItem = it;
   keepAwake();
