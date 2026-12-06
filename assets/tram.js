@@ -270,7 +270,7 @@ function renderEvent() {
         <div class="card source" style="margin-top:12px">
           <input type="text" id="gd-link" placeholder="Hoặc dán link thư mục Google Drive có ảnh" style="flex:1;min-width:220px" autocomplete="off" spellcheck="false">
           <button class="btn" id="gd-go">Lấy ảnh từ Drive</button>
-          <span class="state" id="gd-state" style="flex-basis:100%">Thư mục Drive cần bật chia sẻ "Bất kỳ ai có đường liên kết đều xem được". Trạm tự lấy ảnh mới trong thư mục mỗi 20 giây.</span>
+          ${CAN_WATCH ? '' : '<span class="state" style="flex-basis:100%;color:#f5c451">Trạm xử lý ảnh ngay trên máy này: giữ màn hình mở và không chuyển sang app khác cho đến khi hết hàng chờ. Khoá máy hoặc chuyển app là trạm tạm dừng, mở lại thì trạm tự chạy tiếp. Nhiều ảnh (hàng trăm trở lên) nên chạy trạm bằng Chrome trên máy tính cho nhanh.</span>'}<span class="state" id="gd-state" style="flex-basis:100%">Thư mục Drive cần bật chia sẻ "Bất kỳ ai có đường liên kết đều xem được". Trạm tự lấy ảnh mới trong thư mục mỗi 20 giây.</span>
         </div>
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="all" aria-selected="true">Phiên này</button>
@@ -616,9 +616,16 @@ async function gdWalk(folder, depth, acc) {
   return acc;
 }
 async function gdDownload(it) {
-  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${it.remote.id}?alt=media&supportsAllDrives=true&key=${S.gkey}`);
-  if (!r.ok) throw new Error(`Không tải được ảnh này từ Google Drive (mã ${r.status}).`);
-  const b = await r.blob();
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 90000);
+  let r, b;
+  try {
+    r = await fetch(`https://www.googleapis.com/drive/v3/files/${it.remote.id}?alt=media&supportsAllDrives=true&key=${S.gkey}`, { signal: ac.signal });
+    if (!r.ok) throw new Error(`Không tải được ảnh này từ Google Drive (mã ${r.status}).`);
+    b = await r.blob();
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Tải ảnh từ Google Drive quá lâu (mạng chậm). Trạm sẽ tự thử lại.');
+    throw e;
+  } finally { clearTimeout(t); }
   return new File([b], it.name, { type: b.type || 'image/jpeg', lastModified: it.shot * 1000 });
 }
 function gdError(e) {
@@ -839,6 +846,27 @@ function initLooks() {
 
 // ---------- hàng chờ xử lý & tải lên ----------
 const busy = () => S.working || S.queue.length > 0 || S.upActive > 0 || S.upQueue.length > 0;
+// Giữ màn hình sáng khi còn ảnh trong hàng chờ: điện thoại khoá màn hình là trình duyệt dừng xử lý.
+const wake = { lock: null };
+async function keepAwake() {
+  try {
+    if (busy() && !wake.lock && navigator.wakeLock && document.visibilityState === 'visible') {
+      wake.lock = await navigator.wakeLock.request('screen');
+      wake.lock.addEventListener('release', () => { wake.lock = null; });
+    } else if (!busy() && wake.lock) { await wake.lock.release(); wake.lock = null; }
+  } catch (e) { wake.lock = null; }
+}
+// Trang quay lại (mở khoá máy, quay lại tab): chạy tiếp hàng chờ; ảnh kẹt quá 3 phút thì đưa về hàng chờ.
+function resumeQueue() {
+  if (S.working && S.workingSince && Date.now() - S.workingSince > 180000 && S.workingItem) {
+    const it = S.workingItem; S.working = false; S.workingItem = null;
+    if (it.status === 'working') { it.status = 'queued'; S.queue.unshift(it); paintItem(it); }
+  }
+  for (const it of S.items.values()) if (it.status === 'error' && it.remote && it.retry === 'process' && (it.tries || 0) < 3) { it.tries = (it.tries || 0) + 1; it.status = 'queued'; it.error = ''; S.queue.push(it); paintItem(it); }
+  pump(); pumpUpload(); keepAwake();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeQueue(); });
+setInterval(() => { if (document.visibilityState === 'visible') resumeQueue(); }, 60000);
 function maxBytes() {
   const lim = S.status.limit || 0;
   return lim ? Math.max(300000, Math.min(6 * 1048576, Math.floor(lim * 0.85) - 200000)) : 6 * 1048576;
@@ -847,7 +875,8 @@ async function pump() {
   if (S.working) return;
   const it = S.queue.shift();
   if (!it) return;
-  S.working = true;
+  S.working = true; S.workingSince = Date.now(); S.workingItem = it;
+  keepAwake();
   const code = S.event && S.event.code;
   it.status = 'working';
   paintItem(it);
@@ -872,10 +901,11 @@ async function pump() {
     it.error = e.message || String(e);
     it.retry = 'process';
   } finally {
-    S.working = false;
+    if (S.workingItem === it) { S.working = false; S.workingItem = null; }
   }
   paintItem(it);
   paintStats();
+  keepAwake();
   pump();
 }
 function enqueueUpload(it) {
