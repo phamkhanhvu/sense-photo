@@ -850,6 +850,9 @@ function initLooks() {
 }
 
 // ---------- hàng chờ xử lý & tải lên ----------
+// Chờ bằng Web Worker: Chrome hãm setTimeout của tab nền (tối đa 1 lần/phút), worker thì không.
+const SLEEPW = (() => { try { const w = new Worker(URL.createObjectURL(new Blob(['onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])'], { type: 'text/javascript' }))); const m = new Map(); let n = 0; w.onmessage = (e) => { const f = m.get(e.data); m.delete(e.data); if (f) f(); }; return (ms) => new Promise((r) => { const id = ++n; m.set(id, r); w.postMessage([id, ms]); }); } catch (e) { return null; } })();
+const sleepW = (ms) => (SLEEPW ? SLEEPW(ms) : new Promise((r) => setTimeout(r, ms)));
 const busy = () => S.working || S.queue.length > 0 || S.upActive > 0 || S.upQueue.length > 0;
 // Giữ màn hình sáng khi còn ảnh trong hàng chờ: điện thoại khoá màn hình là trình duyệt dừng xử lý.
 const wake = { lock: null };
@@ -899,7 +902,7 @@ async function pump() {
     if (!it.file && it.remote) {
       // ảnh nằm trên Google Drive: tải về ngay trước khi xử lý, giãn nhịp để Google không chặn
       const gap = 2500 - (Date.now() - (S.gdLast || 0));
-      if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+      if (gap > 0) await sleepW(gap);
       S.gdLast = Date.now();
       try { it.file = await gdDownload(it); S.gdFails = 0; }
       catch (e) {
