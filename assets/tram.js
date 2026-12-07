@@ -642,6 +642,14 @@ async function gdWalk(folder, depth, acc) {
   return acc;
 }
 async function gdDownload(it) {
+  // ảnh đã chỉnh sẵn (chỉ liên kết): chỉ cần bản 1600 px để làm ảnh nhỏ và nhận diện khuôn mặt, khỏi tải file gốc nặng
+  if (S.event && S.event.settings.link) {
+    try {
+      const r = await fetch(`https://lh3.googleusercontent.com/d/${it.remote.id}=w1600`);
+      const b = r.ok ? await r.blob() : null;
+      if (b && /^image\//.test(b.type) && b.size > 5000) return new File([b], it.name, { type: b.type, lastModified: it.shot * 1000 });
+    } catch (e) { /* thử tải file gốc bên dưới */ }
+  }
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 90000);
   let r, b;
   try {
@@ -924,7 +932,7 @@ async function pump() {
     if (!S.event || S.event.code !== code) return;
     if (!it.file && it.remote) {
       // ảnh nằm trên Google Drive: tải về ngay trước khi xử lý, giãn nhịp để Google không chặn
-      const gap = 2500 - (Date.now() - (S.gdLast || 0));
+      const gap = (S.event.settings.link ? 400 : 2500) - (Date.now() - (S.gdLast || 0));
       if (gap > 0) await sleepW(gap);
       S.gdLast = Date.now();
       try { it.file = await gdDownload(it); S.gdFails = 0; }
@@ -933,7 +941,7 @@ async function pump() {
           S.gdFails = (S.gdFails || 0) + 1;
           const mins = Math.min(15, 2 * S.gdFails);
           S.gdPauseUntil = Date.now() + mins * 60000;
-          it.status = 'queued'; S.queue.unshift(it);
+          it.status = 'queued'; S.queue.unshift(it); paintItem(it);
           const el = $('#gd-state');
           if (el) el.textContent = `Google Drive đang tạm chặn tải ảnh (tải nhiều quá nhanh). Trạm nghỉ ${mins} phút rồi tự chạy tiếp, không cần làm gì. Đừng mở trạm này ở máy khác cùng lúc.`;
           return;
