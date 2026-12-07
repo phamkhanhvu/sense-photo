@@ -642,10 +642,10 @@ async function gdWalk(folder, depth, acc) {
   return acc;
 }
 async function gdDownload(it) {
-  // ảnh đã chỉnh sẵn (chỉ liên kết): chỉ cần bản 1600 px để làm ảnh nhỏ và nhận diện khuôn mặt, khỏi tải file gốc nặng
+  // ảnh đã chỉnh sẵn (chỉ liên kết): chỉ cần bản 2400 px để làm ảnh nhỏ và nhận diện khuôn mặt, khỏi tải file gốc nặng
   if (S.event && S.event.settings.link) {
     try {
-      const r = await fetch(`https://lh3.googleusercontent.com/d/${it.remote.id}=w1600`);
+      const r = await fetch(`https://lh3.googleusercontent.com/d/${it.remote.id}=w2400`);
       const b = r.ok ? await r.blob() : null;
       if (b && /^image\//.test(b.type) && b.size > 5000) return new File([b], it.name, { type: b.type, lastModified: it.shot * 1000 });
     } catch (e) { /* thử tải file gốc bên dưới */ }
@@ -954,7 +954,7 @@ async function pump() {
     // ảnh Drive đã chỉnh sẵn: chỉ làm ảnh nhỏ và đặc trưng khuôn mặt, album mở ảnh gốc thẳng từ Drive
     const linkOnly = !!(it.remote && S.event.settings.link);
     const res = linkOnly
-      ? await processImage(it.file, { ...S.event.settings, raw: true, edge: 1600, look }, {}, 0)
+      ? await processImage(it.file, { ...S.event.settings, raw: true, edge: 2400, look }, {}, 0)
       : await processImage(it.file, { ...S.event.settings, look }, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
     it.linkGid = linkOnly ? it.remote.id : '';
     if (!S.event || S.event.code !== code) return;
