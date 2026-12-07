@@ -293,6 +293,8 @@ function renderEvent() {
         </div>
         <div class="card"><h2>Google Drive</h2><div id="drive-box"></div></div>
         <div class="card"><h2>Ảnh nguyên bản</h2>
+          <label class="set check"><input type="checkbox" id="s-link"${s.link ? ' checked' : ''}> Ảnh trên Drive đã chỉnh sẵn: chỉ cần dán link, album mở ảnh thẳng từ Drive</label>
+          <p class="note">Khi bật: ảnh lấy từ link thư mục Drive không bị chỉnh, không chèn logo, không tải ảnh lớn lên hosting. Trạm chỉ đọc ảnh để làm ảnh nhỏ và đặc trưng khuôn mặt cho khách tìm bằng selfie. Khách xem và tải đúng file gốc trên Drive, nên đừng xoá hay đổi quyền chia sẻ thư mục trong thời gian khách còn xem.</p>
           <label class="set check"><input type="checkbox" id="s-raw"${s.raw ? ' checked' : ''}> Đưa ảnh lên nguyên bản, không chỉnh gì</label>
           <p class="note">Khi bật: không chỉnh màu, không mịn da, không chèn logo hay khung, không giữ lại ảnh mờ hoặc nhắm mắt. Ảnh chỉ được thu về cạnh dài đã chọn để tải nhanh. Tìm ảnh bằng selfie vẫn chạy nếu đang bật.</p>
         </div>
@@ -364,6 +366,7 @@ function renderEvent() {
     $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, id === 'logoPos' ? e.target.value : +e.target.value));
   }
   $('#s-raw').addEventListener('change', (e) => setSetting('raw', e.target.checked));
+  $('#s-link').addEventListener('change', (e) => setSetting('link', e.target.checked));
   $('#clear-all').addEventListener('click', (e) => confirmClick(e.currentTarget, `Bấm lần nữa để xoá ${S.serverPhotos ? S.serverPhotos.length : ''} ảnh`.replace('  ', ' '), clearAll));
   for (const id of ['eyes']) $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, e.target.checked));
   $('#s-faces').addEventListener('change', (e) => { setSetting('faces', e.target.checked); if (e.target.checked) loadFaceId().then(paintFace); paintFace(); });
@@ -535,7 +538,7 @@ async function downloadAlbum() {
       for (let n = 2; used.has(fname.toLowerCase()); n++) fname = fname.replace(/(-\d+)?\.jpg$/, `-${n}.jpg`);
       used.add(fname.toLowerCase());
       try {
-        const r = await fetch(dataUrl(`f/${p.id}.jpg`));
+        const r = await fetch(p.gid ? `https://www.googleapis.com/drive/v3/files/${p.gid}?alt=media&supportsAllDrives=true&key=${S.gkey}` : dataUrl(`f/${p.id}.jpg`));
         if (!r.ok) throw new Error(String(r.status));
         await zip.add(fname, new Uint8Array(await r.arrayBuffer()), new Date(p.shot * 1000));
       } catch (e) { failed++; }
@@ -940,7 +943,12 @@ async function pump() {
     }
     if (it.cam === undefined) { it.cam = await readCamera(it.file); noteCamera(it); if (!LK.base) loadLookBase(); }
     const look = lookFor(S.event.settings, it.cam && it.cam.key);
-    const res = await processImage(it.file, { ...S.event.settings, look }, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
+    // ảnh Drive đã chỉnh sẵn: chỉ làm ảnh nhỏ và đặc trưng khuôn mặt, album mở ảnh gốc thẳng từ Drive
+    const linkOnly = !!(it.remote && S.event.settings.link);
+    const res = linkOnly
+      ? await processImage(it.file, { ...S.event.settings, raw: true, edge: 1600, look }, {}, 0)
+      : await processImage(it.file, { ...S.event.settings, look }, { logo: S.logo, frameL: S.frameL, frameP: S.frameP }, maxBytes());
+    it.linkGid = linkOnly ? it.remote.id : '';
     if (!S.event || S.event.code !== code) return;
     if (it.remote) it.file = null; // ảnh gốc vẫn nằm trên Drive, không giữ trong bộ nhớ
     it.result = res;
@@ -976,9 +984,9 @@ async function uploadOne(it) {
   const code = S.event.code;
   for (let attempt = 0; ; attempt++) {
     const fd = new FormData();
-    fd.append('photo', it.result.blob, 'p.jpg');
+    if (!it.linkGid) fd.append('photo', it.result.blob, 'p.jpg');
     fd.append('thumb', it.result.thumb, 't.jpg');
-    fd.append('meta', JSON.stringify({ src: it.key, name: it.name, shot: it.shot, flags: it.result.flags, fd: it.result.fd || [],
+    fd.append('meta', JSON.stringify({ gid: it.linkGid || '', w: it.result.w, h: it.result.h, src: it.key, name: it.name, shot: it.shot, flags: it.result.flags, fd: it.result.fd || [],
       cam: it.cam ? it.cam.key : '', camName: it.cam ? it.cam.label : '', replace: !!it.replace }));
     try {
       const r = await api('upload', { e: code, form: fd });
@@ -987,9 +995,9 @@ async function uploadOne(it) {
       S.known.add(it.key); if (S.knownNames) S.knownNames.add(it.name);
       if (r.replaced) S.serverPhotos = S.serverPhotos.filter((x) => x.id !== r.replaced);
       it.replace = false;
-      if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: it.shot, name: it.name, flags: it.result.flags, hidden: false, src: it.key, cam: it.cam ? it.cam.key : '', camName: it.cam ? it.cam.label : '' });
+      if (!r.dup) S.serverPhotos.push({ id: r.id, w: it.result.w, h: it.result.h, shot: it.shot, name: it.name, flags: it.result.flags, hidden: false, src: it.key, cam: it.cam ? it.cam.key : '', camName: it.cam ? it.cam.label : '', ...(it.linkGid ? { gid: it.linkGid, g: it.linkGid } : {}) });
       if (it.remote) it.file = null; // ảnh gốc vẫn nằm trên Drive, không giữ trong bộ nhớ
-      if (S.event.drive && drive.state !== 'off') queueDrive(r.id);
+      if (S.event.drive && drive.state !== 'off' && !it.linkGid) queueDrive(r.id);
       paintDrive();
       it.result.blob = null;
       return;
@@ -1233,7 +1241,9 @@ async function onAlbumClick(e) {
 }
 function openCompare(it) {
   let after = null, made = false;
-  if (it.serverId || it.id) after = dataUrl(`f/${it.serverId || it.id}.jpg`);
+  const sp = (it.serverId || it.id) && S.serverPhotos.find((x) => x.id === (it.serverId || it.id));
+  if (sp && sp.gid) after = `https://lh3.googleusercontent.com/d/${sp.gid}=w2400`;
+  else if (it.serverId || it.id) after = dataUrl(`f/${it.serverId || it.id}.jpg`);
   else if (it.result && it.result.blob) { after = URL.createObjectURL(it.result.blob); made = true; }
   if (!after) return;
   const before = it.file ? URL.createObjectURL(it.file) : null;

@@ -29,8 +29,11 @@ function fmtDate(d) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
   return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
 }
+/** Ảnh lớn: nằm trên hosting, hoặc mở thẳng từ Google Drive với ảnh liên kết. */
+const fullUrl = (p) => (p.gid ? `https://lh3.googleusercontent.com/d/${p.gid}=w2400` : `${base}f/${p.id}.jpg`);
+const saveUrl = (p) => (p.gid ? `https://drive.usercontent.google.com/download?id=${p.gid}&export=download` : `${base}f/${p.id}.jpg`);
 function sorted(list) {
-  return list.map(([id, w, h, shot]) => ({ id, w, h, shot })).sort((a, b) => b.shot - a.shot || (a.id < b.id ? 1 : -1));
+  return list.map(([id, w, h, shot, gid]) => ({ id, w, h, shot, gid })).sort((a, b) => b.shot - a.shot || (a.id < b.id ? 1 : -1));
 }
 async function load() {
   const r = await fetch(src, { cache: 'no-cache' });
@@ -236,7 +239,7 @@ function openViewer(i) {
 function showPhoto() {
   const p = photos[viewing];
   if (!p) return closeViewer();
-  const url = `${base}f/${p.id}.jpg`;
+  const url = fullUrl(p);
   document.getElementById('vimg').src = url;
   document.getElementById('vcount').textContent = `${viewing + 1} / ${photos.length}`;
   track('view', p.id);
@@ -272,7 +275,7 @@ async function save() {
     try { await navigator.share({ files: [ready.file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
-  a.href = `${base}f/${p.id}.jpg`;
+  a.href = saveUrl(p);
   a.download = fileName(p);
   document.body.appendChild(a);
   a.click();

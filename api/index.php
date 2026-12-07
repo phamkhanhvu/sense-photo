@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -253,7 +253,7 @@ function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
-        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true, 'raw' => false];
+        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true, 'raw' => false, 'link' => false];
 }
 function clean_settings($in): array
 {
@@ -270,6 +270,7 @@ function clean_settings($in): array
     $s['logoScale'] = max(5, min(40, (int) ($in['logoScale'] ?? 14)));
     $s['logoOpacity'] = max(20, min(100, (int) ($in['logoOpacity'] ?? 100)));
     $s['faces'] = !empty($in['faces']);
+    $s['link'] = !empty($in['link']); // ảnh đã chỉnh sẵn trên Drive: album liên kết thẳng tới Drive, hosting chỉ giữ ảnh nhỏ
     $s['raw'] = !empty($in['raw']); // đưa ảnh lên nguyên bản: không chỉnh màu, mịn da, logo, khung, không lọc ảnh mờ/nhắm mắt
     $s['promo'] = !array_key_exists('promo', $in) || !empty($in['promo']); // banner tải app DalatEvent trong album
     $share = trim((string) preg_replace('/\s+/u', ' ', (string) ($in['share'] ?? '')));
@@ -299,7 +300,9 @@ function rebuild_album(array $ev, array $photos): void
     $list = [];
     foreach ($photos as $ph) {
         if (!empty($ph['hidden'])) continue;
-        $list[] = [(string) $ph['id'], $ph['w'], $ph['h'], $ph['shot']];
+        $row = [(string) $ph['id'], $ph['w'], $ph['h'], $ph['shot']];
+        if (!empty($ph['gid'])) $row[] = (string) $ph['gid'];
+        $list[] = $row;
     }
     ensure_dir(ev_dir($ev['code']));
     $st = clean_settings($ev['settings'] ?? null);
@@ -614,16 +617,27 @@ switch ($a) {
         $ev = get_event();
         need_event_access($ev);
         if (!empty($ev['expired'])) fail('Sự kiện này đã hết hạn lưu, ảnh đã được xoá. Hãy tạo sự kiện mới.', 410);
-        $f = $_FILES['photo'] ?? null;
-        $t = $_FILES['thumb'] ?? null;
-        if ($e = upload_error($f)) fail($e);
-        if ($e = upload_error($t)) fail($e);
-        $fi = @getimagesize($f['tmp_name']);
-        $ti = @getimagesize($t['tmp_name']);
-        if (!$fi || $fi[2] !== IMAGETYPE_JPEG || !$ti || $ti[2] !== IMAGETYPE_JPEG) fail('File tải lên không phải ảnh JPEG.');
-        if ($f['size'] > 16 * 1048576 || $t['size'] > 1048576) fail('Ảnh quá lớn.');
         $meta = json_decode((string) ($_POST['meta'] ?? '{}'), true);
         if (!is_array($meta)) $meta = [];
+        // ảnh liên kết từ Google Drive: không có ảnh lớn, album mở ảnh thẳng từ Drive
+        $gid = (string) ($meta['gid'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9_-]{10,100}$/', $gid)) $gid = '';
+        $f = $gid === '' ? ($_FILES['photo'] ?? null) : null;
+        $t = $_FILES['thumb'] ?? null;
+        if ($gid === '' && ($e = upload_error($f))) fail($e);
+        if ($e = upload_error($t)) fail($e);
+        $ti = @getimagesize($t['tmp_name']);
+        if ($gid === '') {
+            $fi = @getimagesize($f['tmp_name']);
+            if (!$fi || $fi[2] !== IMAGETYPE_JPEG) fail('File tải lên không phải ảnh JPEG.');
+            if ($f['size'] > 16 * 1048576) fail('Ảnh quá lớn.');
+        } else {
+            $fi = [max(1, min(20000, (int) ($meta['w'] ?? 0))), max(1, min(20000, (int) ($meta['h'] ?? 0)))];
+            if ($fi[0] <= 1 || $fi[1] <= 1) fail('Thiếu kích thước ảnh.');
+            $f = ['size' => 0];
+        }
+        if (!$ti || $ti[2] !== IMAGETYPE_JPEG) fail('File tải lên không phải ảnh JPEG.');
+        if ($t['size'] > 1048576) fail('Ảnh quá lớn.');
         $src = substr((string) ($meta['src'] ?? ''), 0, 300);
         $cam = (string) ($meta['cam'] ?? '');
         if (!preg_match('/^[\p{L}\p{N} ._()+#-]{1,60}$/u', $cam)) $cam = '';
@@ -655,7 +669,7 @@ switch ($a) {
         }
         ensure_dir($dir); ensure_dir($dir . '/f'); ensure_dir($dir . '/t');
         do { $id = bin2hex(random_bytes(6)); } while (is_file("$dir/f/$id.jpg"));
-        if (!move_uploaded_file($f['tmp_name'], "$dir/f/$id.jpg") || !move_uploaded_file($t['tmp_name'], "$dir/t/$id.jpg")) {
+        if (($gid === '' && !move_uploaded_file($f['tmp_name'], "$dir/f/$id.jpg")) || !move_uploaded_file($t['tmp_name'], "$dir/t/$id.jpg")) {
             @unlink("$dir/f/$id.jpg");
             fail('Máy chủ không lưu được ảnh (có thể hết dung lượng hosting).', 500);
         }
@@ -667,6 +681,8 @@ switch ($a) {
             'b' => (int) $f['size'] + (int) $t['size'], 'src' => $src,
             'name' => substr(basename((string) ($meta['name'] ?? '')), 0, 120), 'flags' => $flags, 'hidden' => $old ? !empty($old['hidden']) : false,
             'cam' => $cam, 'camName' => $camName];
+        // ảnh liên kết: đã nằm trên Drive nên coi như đã chép sang Drive (g)
+        if ($gid !== '') { $list[count($list) - 1]['gid'] = $gid; $list[count($list) - 1]['g'] = $gid; }
         wr("$dir/photos.php", $list);
         $all[$code]['bytes'] = sum_b($list);
         wr(DATA . '/events.php', $all);
@@ -696,7 +712,7 @@ switch ($a) {
         $n = count(photos($code));
         foreach (['f', 't'] as $sub) {
             if (!is_dir("$dir/$sub")) continue;
-            foreach (scandir("$dir/$sub") as $f) if ($f !== '.' && $f !== '..') @unlink("$dir/$sub/$f");
+            foreach (scandir("$dir/$sub") as $f) if (substr($f, -4) === '.jpg') @unlink("$dir/$sub/$f");
         }
         wr("$dir/photos.php", []);
         wr("$dir/faces.php", []);

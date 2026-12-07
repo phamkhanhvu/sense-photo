@@ -41,7 +41,7 @@ const okCode = /^[a-z0-9]{8}$/.test(code), okSlug = /^[a-z0-9][a-z0-9-]{0,60}$/.
 const src = okCode ? `${ROOT}data/e/${code}/album.json` : `${ROOT}data/s/${slug}.json`;
 const HOLD = Math.max(3, Math.min(30, +q.get('t') || 6)) * 1000;   // ?t=8 để mỗi ảnh hiện 8 giây
 const $ = (id) => document.getElementById(id);
-let album = null, base = '', ids = [], fresh = [], order = [], at = 0, layer = 0, updated = 0, timer = null;
+let album = null, base = '', gids = new Map(), ids = [], fresh = [], order = [], at = 0, layer = 0, updated = 0, timer = null;
 
 const say = (t) => { $('msg').textContent = t; $('msg').hidden = !t; };
 async function load() {
@@ -56,6 +56,7 @@ function shuffle(a) {
 function apply(j, first) {
   album = j;
   base = `${ROOT}data/e/${j.code || code}/`;
+  gids = new Map(j.photos.filter((p) => p[4]).map((p) => [p[0], p[4]]));
   const now = j.photos.slice().sort((a, b) => a[3] - b[3]).map((p) => p[0]), had = new Set(ids);
   if (!first) for (const id of now) if (!had.has(id)) fresh.push(id);   // ảnh vừa lên: chiếu trước
   ids = now;
@@ -96,7 +97,7 @@ function next() {
     timer = setTimeout(next, HOLD);
   };
   img.onerror = () => { timer = setTimeout(next, 400); };
-  img.src = `${base}f/${p.id}.jpg`;
+  img.src = gids.has(p.id) ? `https://lh3.googleusercontent.com/d/${gids.get(p.id)}=w2400` : `${base}f/${p.id}.jpg`;
 }
 async function poll() {
   try { const j = await load(); if (j.updated !== updated) apply(j, false); } catch (e) { /* mất mạng: chiếu tiếp ảnh đang có */ }
