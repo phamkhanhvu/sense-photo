@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
@@ -253,7 +253,7 @@ function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
-        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true];
+        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true, 'raw' => false];
 }
 function clean_settings($in): array
 {
@@ -270,6 +270,7 @@ function clean_settings($in): array
     $s['logoScale'] = max(5, min(40, (int) ($in['logoScale'] ?? 14)));
     $s['logoOpacity'] = max(20, min(100, (int) ($in['logoOpacity'] ?? 100)));
     $s['faces'] = !empty($in['faces']);
+    $s['raw'] = !empty($in['raw']); // đưa ảnh lên nguyên bản: không chỉnh màu, mịn da, logo, khung, không lọc ảnh mờ/nhắm mắt
     $s['promo'] = !array_key_exists('promo', $in) || !empty($in['promo']); // banner tải app DalatEvent trong album
     $share = trim((string) preg_replace('/\s+/u', ' ', (string) ($in['share'] ?? '')));
     $s['share'] = function_exists('mb_substr') ? mb_substr($share, 0, 200, 'UTF-8') : substr($share, 0, 200);
@@ -684,6 +685,26 @@ switch ($a) {
         }
         rebuild_album($ev, $list);
         out(['ok' => true, 'id' => $id, 'replaced' => $old ? $old['id'] : null]);
+
+    case 'photos_clear': // xoá hết ảnh trong album, giữ nguyên sự kiện, mã QR và cài đặt
+        need_post();
+        $ev = get_event();
+        need_event_access($ev);
+        $lk = lock();
+        $code = $ev['code'];
+        $dir = ev_dir($code);
+        $n = count(photos($code));
+        foreach (['f', 't'] as $sub) {
+            if (!is_dir("$dir/$sub")) continue;
+            foreach (scandir("$dir/$sub") as $f) if ($f !== '.' && $f !== '..') @unlink("$dir/$sub/$f");
+        }
+        wr("$dir/photos.php", []);
+        wr("$dir/faces.php", []);
+        $all = events();
+        $all[$code]['bytes'] = 0;
+        wr(DATA . '/events.php', $all);
+        rebuild_album($all[$code], []);
+        out(['ok' => true, 'deleted' => $n]);
 
     case 'photo_update':
     case 'photo_delete':

@@ -506,7 +506,8 @@ export async function processImage(file, s, assets, maxBytes) {
   const info = { w: W, h: H, faces: 0, closed: 0, sharp: 0, sharpKind: 'scene', tone: null, faceModel: face.state };
   const flags = [];
 
-  const look = s.look || lookFor(s, '');
+  // ảnh nguyên bản: không chỉnh màu, không mịn da
+  const look = s.raw ? { ...LOOK0, auto: false, skin: 0 } : (s.look || lookFor(s, ''));
   {
     let auto = null;
     if (look.auto) { const t = toneLUT(canvas); info.tone = t.info; if (t.changed) auto = t.lut; }
@@ -515,7 +516,7 @@ export async function processImage(file, s, assets, maxBytes) {
   }
 
   let faces = null;
-  if (s.eyes || look.skin > 0 || s.blur > 0 || s.faces) {
+  if ((!s.raw && (s.eyes || s.blur > 0)) || look.skin > 0 || s.faces) {
     try { faces = await detectFaces(canvas); } catch (e) { faces = null; }
   }
   const big = (faces || []).slice().sort((a, b) => b.w * b.h - a.w * a.h);
@@ -530,9 +531,9 @@ export async function processImage(file, s, assets, maxBytes) {
     info.sharp = sceneSharpness(canvas);
   }
   info.sharp = +info.sharp.toFixed(2);
-  if (s.blur > 0 && info.sharp < (info.sharpKind === 'face' ? BLUR_FACE : BLUR_SCENE)[s.blur]) flags.push('blur');
+  if (!s.raw && s.blur > 0 && info.sharp < (info.sharpKind === 'face' ? BLUR_FACE : BLUR_SCENE)[s.blur]) flags.push('blur');
 
-  if (s.eyes && main.length) {
+  if (!s.raw && s.eyes && main.length) {
     info.closed = main.filter((f) => f.blinkL > EYES_CLOSED && f.blinkR > EYES_CLOSED).length;
     if (info.closed > 0) flags.push('eyes');
   }
@@ -552,10 +553,10 @@ export async function processImage(file, s, assets, maxBytes) {
   }
 
   const frame = W >= H ? frameL : frameP;
-  if (frame) drawFrame(canvas, frame);
-  if (logo) drawLogo(canvas, logo, s);
+  if (frame && !s.raw) drawFrame(canvas, frame);
+  if (logo && !s.raw) drawLogo(canvas, logo, s);
 
-  let q = 0.87, blob = await toBlob(canvas, q);
+  let q = s.raw ? 0.92 : 0.87, blob = await toBlob(canvas, q);
   while (maxBytes && blob.size > maxBytes && q > 0.6) { q -= 0.08; blob = await toBlob(canvas, q); }
 
   const ts = 480 / Math.max(W, H), tcv = makeCanvas(W * ts, H * ts), tx = ctx2d(tcv);

@@ -1,6 +1,6 @@
 // Trạm xử lý ảnh: mở trên Chrome ở máy tính tại sự kiện.
 // Theo dõi thư mục ảnh → lọc ảnh lỗi → chỉnh → chèn logo → đưa lên album cho khách.
-import { processImage, loadFaceModel, face, loadFaceId, faceId, LOOK0, lookFor, renderLook, readCamera } from './pipeline.js?v=4';
+import { processImage, loadFaceModel, face, loadFaceId, faceId, LOOK0, lookFor, renderLook, readCamera } from './pipeline.js?v=5';
 import { ZipWriter } from './zip.js?v=3';
 import { drive, connect, tokenValid, ensureFolder, folderAlive, uploadFile } from './drive.js?v=5';
 import { GOOGLE_ACCOUNT } from './config.js?v=5';
@@ -277,7 +277,7 @@ function renderEvent() {
           <button role="tab" data-tab="all" aria-selected="true">Phiên này</button>
           <button role="tab" data-tab="review" aria-selected="false">Cần xem lại <span id="t-rev"></span></button>
           <button role="tab" data-tab="album" aria-selected="false">Trong album <span id="t-alb"></span></button>
-          <span style="flex:1"></span><button class="btn small" id="zip">Tải cả album (.zip)</button>
+          <span style="flex:1"></span><button class="btn small" id="zip">Tải cả album (.zip)</button><button class="btn small danger" id="clear-all">Xoá hết ảnh</button>
         </div>
         <div class="items" id="items"></div>
         <div class="items" id="album-items" hidden></div>
@@ -292,6 +292,10 @@ function renderEvent() {
           <p class="note">Màn hình trình chiếu: mở trên máy nối LED hoặc máy chiếu, ảnh mới tự chạy kèm mã QR.</p>
         </div>
         <div class="card"><h2>Google Drive</h2><div id="drive-box"></div></div>
+        <div class="card"><h2>Ảnh nguyên bản</h2>
+          <label class="set check"><input type="checkbox" id="s-raw"${s.raw ? ' checked' : ''}> Đưa ảnh lên nguyên bản, không chỉnh gì</label>
+          <p class="note">Khi bật: không chỉnh màu, không mịn da, không chèn logo hay khung, không giữ lại ảnh mờ hoặc nhắm mắt. Ảnh chỉ được thu về cạnh dài đã chọn để tải nhanh. Tìm ảnh bằng selfie vẫn chạy nếu đang bật.</p>
+        </div>
         <div class="card" id="look-card"><h2>Màu ảnh theo máy chụp</h2>
           <p class="note">Mỗi máy chụp có một bộ chỉnh riêng, trạm nhận ra máy qua thông tin trong ảnh. Máy chưa chỉnh riêng dùng bộ mặc định.</p>
           <label class="set"><span>Bộ đang chỉnh</span><select id="lk-cam"></select></label>
@@ -359,6 +363,8 @@ function renderEvent() {
   for (const id of ['blur', 'edge', 'logoPos', 'logoScale', 'logoOpacity']) {
     $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, id === 'logoPos' ? e.target.value : +e.target.value));
   }
+  $('#s-raw').addEventListener('change', (e) => setSetting('raw', e.target.checked));
+  $('#clear-all').addEventListener('click', (e) => confirmClick(e.currentTarget, `Bấm lần nữa để xoá ${S.serverPhotos ? S.serverPhotos.length : ''} ảnh`.replace('  ', ' '), clearAll));
   for (const id of ['eyes']) $(`#s-${id}`).addEventListener('change', (e) => setSetting(id, e.target.checked));
   $('#s-faces').addEventListener('change', (e) => { setSetting('faces', e.target.checked); if (e.target.checked) loadFaceId().then(paintFace); paintFace(); });
   $('#s-share').addEventListener('change', (e) => setSetting('share', e.target.value.trim()));
@@ -422,6 +428,18 @@ function paintFace() {
 }
 
 // ---------- cài đặt & logo ----------
+/** Xoá hết ảnh trong album, giữ sự kiện, mã QR và cài đặt. Xong tải lại trạm để lấy lại ảnh từ nguồn nếu cần. */
+async function clearAll() {
+  const btn = $('#clear-all');
+  if (btn.dataset.busy) return;
+  btn.dataset.busy = '1'; btn.textContent = 'Đang xoá…';
+  try {
+    const r = await api('photos_clear', { e: S.event.code, json: { e: S.event.code } });
+    try { ls.set(`sp.rej.${S.event.code}`, '[]'); } catch (e) {}
+    toast(`Đã xoá ${r.deleted} ảnh. Đang tải lại trạm…`);
+    setTimeout(() => location.reload(), 900);
+  } catch (err) { toast(err.message); delete btn.dataset.busy; btn.textContent = 'Xoá hết ảnh'; }
+}
 function setSetting(k, v) {
   S.event.settings[k] = v;
   clearTimeout(S.saveTimer);
