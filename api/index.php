@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
-const FACE_T = 0.5; // khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
+const FACE_T = 0.4; // đo trên ảnh sân khấu thật: cùng người 0,2–0,35, người khác từ 0,42 trở lên; khoảng cách tối đa để coi hai khuôn mặt là một người (nhỏ hơn = khắt khe hơn)
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 define('DATA', dirname(__DIR__) . '/data');
 
@@ -807,6 +807,8 @@ switch ($a) {
             if ($best <= $limit) $hits[] = [$id, round(sqrt($best) / 200, 3)];
         }
         usort($hits, function ($x, $y) { return $x[1] <=> $y[1]; });
+        // khớp rất chắc với ảnh tốt nhất thì bỏ các ảnh khớp kém xa hơn nó, tránh lẫn người trang điểm giống nhau
+        if ($hits && $hits[0][1] < 0.3) $hits = array_values(array_filter($hits, function ($h) use ($hits) { return $h[1] <= $hits[0][1] + 0.15; }));
         out(['ok' => true, 'ids' => array_column($hits, 0), 'dist' => array_column($hits, 1), 'photosWithFaces' => count($faces)]);
 
     case 'hit': // lượt mở album, xem, lưu, chia sẻ do trang album gửi gộp về
