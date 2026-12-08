@@ -5,9 +5,11 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.10.2';
+const VERSION = '1.11.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
-const FACE_T = 0.46; // ngưỡng trần; kết quả còn lọc theo ảnh khớp nhất (xem case 'find')
+const FACE_T = 0.46; // bộ cũ 128 số: khoảng cách tối đa; kết quả còn lọc theo ảnh khớp nhất (xem case 'find')
+const ARC_T = 0.30;  // ArcFace 512 số: độ giống cosin tối thiểu để coi là cùng người
+const ARC_GAP = 0.18; // ArcFace: chỉ giữ ảnh giống không kém ảnh khớp nhất quá mức này
 const GUARD = "<?php http_response_code(404); exit; ?>\n";
 define('DATA', dirname(__DIR__) . '/data');
 
@@ -690,7 +692,9 @@ switch ($a) {
         if (clean_settings($ev['settings'] ?? null)['faces']) {
             $fd = [];
             foreach ((array) ($meta['fd'] ?? []) as $b) {
-                if (is_string($b) && strlen($b) < 200 && strlen((string) base64_decode($b, true)) === 128) $fd[] = $b;
+                if (!is_string($b) || strlen($b) > 800) continue;
+                $n = strlen((string) base64_decode($b, true));
+                if ($n === 128 || $n === 512) $fd[] = $b; // 128: bộ nhận diện cũ; 512: ArcFace
                 if (count($fd) >= 40) break;
             }
             if ($fd) {
@@ -779,36 +783,56 @@ switch ($a) {
         $ev = get_event();
         if (!clean_settings($ev['settings'] ?? null)['faces'] || !empty($ev['expired'])) fail('Sự kiện này chưa bật tìm ảnh bằng selfie.', 403);
         $d = p('d', null);
-        if (!is_array($d) || count($d) !== 128) fail('Dữ liệu khuôn mặt không hợp lệ.');
+        $dim = is_array($d) ? count($d) : 0;
+        if ($dim !== 128 && $dim !== 512) fail('Dữ liệu khuôn mặt không hợp lệ.');
+        $scale = $dim === 512 ? 500 : 200;
         $qv = [];
         foreach ($d as $v) {
             if (!is_numeric($v)) fail('Dữ liệu khuôn mặt không hợp lệ.');
-            $qv[] = max(-127, min(127, (int) round(((float) $v) * 200)));
+            $qv[] = max(-127, min(127, (int) round(((float) $v) * $scale)));
         }
         $hidden = [];
         foreach (photos($ev['code']) as $ph) { if (!empty($ph['hidden'])) $hidden[(string) $ph['id']] = 1; }
         $faces = rd(ev_dir($ev['code']) . '/faces.php', []);
-        $limit = (FACE_T * 200) * (FACE_T * 200);
         $hits = [];
+        $withDim = 0; $other = 0;
+        $limit = (FACE_T * 200) * (FACE_T * 200);
         foreach ($faces as $id => $list) {
             $id = (string) $id;
-            if (isset($hidden[$id])) continue;
-            $best = PHP_INT_MAX;
+            $best = null; $has = false;
             foreach ($list as $b) {
-                $a = unpack('c128', (string) base64_decode($b));
-                $sum = 0;
-                for ($i = 0; $i < 128; $i++) {
-                    $t = $a[$i + 1] - $qv[$i];
-                    $sum += $t * $t;
-                    if ($sum > $limit) break;
+                $raw = (string) base64_decode($b);
+                if (strlen($raw) !== $dim) { $other++; continue; }
+                $has = true;
+                if (isset($hidden[$id])) continue;
+                $a = unpack('c' . $dim, $raw);
+                if ($dim === 512) {
+                    $dot = 0;
+                    for ($i = 0; $i < 512; $i++) $dot += $a[$i + 1] * $qv[$i];
+                    $sim = $dot / 250000; // 500 × 500
+                    if ($best === null || $sim > $best) $best = $sim;
+                } else {
+                    $sum = 0;
+                    for ($i = 0; $i < 128; $i++) { $t = $a[$i + 1] - $qv[$i]; $sum += $t * $t; if ($sum > $limit) break; }
+                    if ($best === null || $sum < $best) $best = $sum;
                 }
-                if ($sum < $best) $best = $sum;
             }
-            if ($best <= $limit) $hits[] = [$id, round(sqrt($best) / 200, 3)];
+            if ($has) $withDim++;
+            if ($best === null) continue;
+            if ($dim === 512) { if ($best >= ARC_T) $hits[] = [$id, round($best, 3)]; }
+            elseif ($best <= $limit) $hits[] = [$id, round(sqrt($best) / 200, 3)];
         }
-        usort($hits, function ($x, $y) { return $x[1] <=> $y[1]; });
-        // chỉ giữ ảnh khớp gần bằng ảnh khớp nhất: selfie khác ánh sáng sân khấu nên ngưỡng cố định hoặc sót hoặc lẫn người lạ
-        if ($hits) { $cap = $hits[0][1] + 0.12; $hits = array_values(array_filter($hits, function ($h) use ($cap) { return $h[1] <= $cap; })); }
+        // album chỉ có đặc trưng kiểu khác: báo trang album tính lại selfie bằng bộ tương ứng
+        if (!$withDim && $other) out(['ok' => true, 'ids' => [], 'dist' => [], 'photosWithFaces' => 0, 'need' => $dim === 512 ? 128 : 512]);
+        if ($dim === 512) {
+            usort($hits, function ($x, $y) { return $y[1] <=> $x[1]; });
+            if ($hits) { $cap = $hits[0][1] - ARC_GAP; $hits = array_values(array_filter($hits, function ($h) use ($cap) { return $h[1] >= $cap; })); }
+        } else {
+            usort($hits, function ($x, $y) { return $x[1] <=> $y[1]; });
+            // chỉ giữ ảnh khớp gần bằng ảnh khớp nhất
+            if ($hits) { $cap = $hits[0][1] + 0.12; $hits = array_values(array_filter($hits, function ($h) use ($cap) { return $h[1] <= $cap; })); }
+        }
+        $faces = array_fill(0, $withDim, 1);
         out(['ok' => true, 'ids' => array_column($hits, 0), 'dist' => array_column($hits, 1), 'photosWithFaces' => count($faces)]);
 
     case 'hit': // lượt mở album, xem, lưu, chia sẻ do trang album gửi gộp về

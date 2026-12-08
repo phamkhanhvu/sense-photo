@@ -330,7 +330,9 @@ function toFace(lm, blend, t) {
   };
   return {
     x: x0, y: y0, w: x1 - x0, h: y1 - y0, blinkL, blinkR,
-    eyeA: mid(EYE_L), eyeB: mid(EYE_R), mouth: mid(LIPS), // tâm mắt và miệng, dùng để nhận diện "ảnh có tôi"
+    eyeA: mid(EYE_L), eyeB: mid(EYE_R), mouth: mid(LIPS),
+    // 5 điểm cho ArcFace ("ảnh có tôi"): mắt bên trái ảnh, mắt bên phải ảnh, đầu mũi, khoé miệng trái ảnh, khoé miệng phải ảnh
+    kp5: [mid(EYE_R), mid(EYE_L), mid([1]), mid([61]), mid([291])],
     oval: poly(lm, OVAL, t, 0.97),
     holes: [poly(lm, EYE_L, t, 1.45), poly(lm, EYE_R, t, 1.45), poly(lm, BROW_L, t, 1.25), poly(lm, BROW_R, t, 1.25), poly(lm, LIPS, t, 1.15)],
   };
@@ -443,8 +445,8 @@ export async function loadFaceId() {
   }
   faceId.state = 'loading';
   try {
-    faceIdMod = await import(new URL('./faceid.js?v=3', import.meta.url).href);
-    await faceIdMod.loadRecognizer(false);
+    faceIdMod = await import(new URL('./faceid2.js?v=1', import.meta.url).href);
+    await faceIdMod.loadArc();
     faceId.state = 'ready';
   } catch (e) { faceId.state = 'failed'; }
   return faceId.state;
@@ -453,9 +455,9 @@ async function describeFaces(canvas, faces) {
   const out = [];
   for (const f of faces) {
     if (out.length >= 30) break;
-    if (f.w < 56 || !f.eyeA) continue; // mặt quá nhỏ thì nhận diện không đáng tin
+    if (f.w < 48 || !f.kp5) continue; // mặt quá nhỏ thì nhận diện không đáng tin
     try {
-      const d = await faceIdMod.descriptorFromPoints(canvas, f.eyeA, f.eyeB, f.mouth);
+      const d = await faceIdMod.embed(canvas, f.kp5);
       if (d) out.push(faceIdMod.pack(d));
     } catch (e) { /* bỏ qua mặt này */ }
   }

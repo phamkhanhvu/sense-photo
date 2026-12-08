@@ -1,6 +1,6 @@
 // Trạm xử lý ảnh: mở trên Chrome ở máy tính tại sự kiện.
 // Theo dõi thư mục ảnh → lọc ảnh lỗi → chỉnh → chèn logo → đưa lên album cho khách.
-import { processImage, loadFaceModel, face, loadFaceId, faceId, LOOK0, lookFor, renderLook, readCamera } from './pipeline.js?v=5';
+import { processImage, loadFaceModel, face, loadFaceId, faceId, LOOK0, lookFor, renderLook, readCamera } from './pipeline.js?v=6';
 import { ZipWriter } from './zip.js?v=3';
 import { drive, connect, tokenValid, ensureFolder, folderAlive, uploadFile } from './drive.js?v=5';
 import { GOOGLE_ACCOUNT } from './config.js?v=5';

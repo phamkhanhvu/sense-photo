@@ -343,15 +343,23 @@ function openFind() {
 async function findMe(file) {
   const say = (t) => { const el = document.getElementById('find-state'); if (el) el.textContent = t; };
   try {
-    say('Đang tải bộ nhận diện (khoảng 8 MB, chỉ tải lần đầu)…');
-    const fid = await import(`${ROOT}assets/faceid.js?v=3`);
-    await fid.loadRecognizer(true);
+    say('Đang tải bộ nhận diện (khoảng 25 MB, chỉ tải lần đầu, nên dùng Wi‑Fi)…');
+    const fid = await import(`${ROOT}assets/faceid2.js?v=1`);
+    await fid.loadSelfieDetector();
+    await fid.loadArc();
     say('Đang tìm khuôn mặt trong ảnh selfie…');
-    const d = await fid.descriptorFromSelfie(file);
+    const d = await fid.embedSelfie(file);
     if (!d) return say('Không thấy khuôn mặt trong ảnh. Bạn chụp lại rõ mặt, đủ sáng, nhìn thẳng nhé.');
     say('Đang tìm trong album…');
-    const r = await fetch(`${ROOT}api/index.php?a=find&e=${code}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ d: Array.from(d) }) });
-    const j = await r.json();
+    const ask = async (vec) => (await fetch(`${ROOT}api/index.php?a=find&e=${code}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ d: Array.from(vec) }) })).json();
+    let j = await ask(d);
+    // album cũ còn lưu đặc trưng kiểu cũ (128 số): tính lại selfie bằng bộ nhận diện cũ
+    if (j.ok && j.need === 128) {
+      const old = await import(`${ROOT}assets/faceid.js?v=3`);
+      await old.loadRecognizer(true);
+      const d1 = await old.descriptorFromSelfie(file);
+      if (d1) j = await ask(d1);
+    }
     if (!j.ok) return say(j.error || 'Chưa tìm được, bạn thử lại sau.');
     track('find');
     const ids = new Set(j.ids.filter((id) => all.some((p) => p.id === id)));
