@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.11.0';
+const VERSION = '1.11.1';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.46; // bộ cũ 128 số: khoảng cách tối đa; kết quả còn lọc theo ảnh khớp nhất (xem case 'find')
 const ARC_T = 0.30;  // ArcFace 512 số: độ giống cosin tối thiểu để coi là cùng người
@@ -826,7 +826,8 @@ switch ($a) {
         if (!$withDim && $other) out(['ok' => true, 'ids' => [], 'dist' => [], 'photosWithFaces' => 0, 'need' => $dim === 512 ? 128 : 512]);
         if ($dim === 512) {
             usort($hits, function ($x, $y) { return $y[1] <=> $x[1]; });
-            if ($hits) { $cap = $hits[0][1] - ARC_GAP; $hits = array_values(array_filter($hits, function ($h) use ($cap) { return $h[1] >= $cap; })); }
+            // từ 0,40 trở lên (ArcFace) gần như chắc cùng người nên luôn giữ; vùng 0,30–0,40 chỉ giữ khi không kém ảnh khớp nhất quá ARC_GAP
+            if ($hits) { $cap = min(0.40, $hits[0][1] - ARC_GAP); $hits = array_values(array_filter($hits, function ($h) use ($cap) { return $h[1] >= $cap; })); }
         } else {
             usort($hits, function ($x, $y) { return $x[1] <=> $y[1]; });
             // chỉ giữ ảnh khớp gần bằng ảnh khớp nhất
