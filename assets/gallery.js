@@ -425,7 +425,9 @@ async function findMe(file) {
 // ---------- khởi động ----------
 (async function start() {
   if (!okCode && !okSlug) {
-    return message('Quét mã QR tại sự kiện để xem ảnh', 'Mỗi sự kiện có một album riêng. Mã QR được đặt tại khu vực chụp ảnh hoặc bàn đón khách.');
+    // không có tên sự kiện trong đường dẫn: hiện trang các sự kiện
+    const dir = await import(`${ROOT}assets/events.js?v=1`);
+    return dir.renderDirectory(app, ROOT);
   }
   try {
     album = await load();

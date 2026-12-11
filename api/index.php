@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.46; // bộ cũ 128 số: khoảng cách tối đa; kết quả còn lọc theo ảnh khớp nhất (xem case 'find')
 const ARC_T = 0.30;  // ArcFace 512 số: độ giống cosin tối thiểu để coi là cùng người
@@ -255,7 +255,7 @@ function default_settings(): array
 {
     return ['retouch' => 2, 'tone' => true, 'blur' => 2, 'eyes' => true, 'edge' => 2048,
         'logoPos' => 'br', 'logoScale' => 14, 'logoOpacity' => 100,
-        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true, 'raw' => false, 'link' => false];
+        'faces' => true, 'share' => '', 'keepDays' => 7, 'promo' => true, 'raw' => false, 'link' => false, 'listed' => true];
 }
 function clean_settings($in): array
 {
@@ -272,6 +272,7 @@ function clean_settings($in): array
     $s['logoScale'] = max(5, min(40, (int) ($in['logoScale'] ?? 14)));
     $s['logoOpacity'] = max(20, min(100, (int) ($in['logoOpacity'] ?? 100)));
     $s['faces'] = !empty($in['faces']);
+    $s['listed'] = !array_key_exists('listed', $in) || !empty($in['listed']); // hiện trên trang các sự kiện
     $s['link'] = !empty($in['link']); // ảnh đã chỉnh sẵn trên Drive: album liên kết thẳng tới Drive, hosting chỉ giữ ảnh nhỏ
     $s['raw'] = !empty($in['raw']); // đưa ảnh lên nguyên bản: không chỉnh màu, mịn da, logo, khung, không lọc ảnh mờ/nhắm mắt
     $s['promo'] = !array_key_exists('promo', $in) || !empty($in['promo']); // banner tải app DalatEvent trong album
@@ -318,12 +319,39 @@ function rebuild_album(array $ev, array $photos): void
     if ($st['link'] && !empty($ev['driveSrc'])) $doc['folder'] = (string) $ev['driveSrc'];
     if (!empty($ev['expired'])) { $doc['expired'] = true; $doc['photos'] = []; $doc['faces'] = false; unset($doc['folder']); }
     wr(ev_dir($ev['code']) . '/album.json', $doc, false);
+    list_index($ev['code'], $st['listed'] && empty($doc['expired']) && $list ? [
+        'code' => $ev['code'], 'slug' => (string) ($ev['slug'] ?? ''), 'name' => $ev['name'], 'date' => $ev['date'],
+        'n' => count($list), 'cover' => cover_of($list), 'faces' => $st['faces'], 'updated' => $doc['updated'],
+    ] : null);
     // bản theo tên sự kiện, phục vụ đường dẫn /photo/<ten-su-kien>
     if (!empty($ev['slug'])) {
         ensure_dir(DATA . '/s');
         wr(DATA . '/s/' . $ev['slug'] . '.json', $doc, false);
     }
 }
+/** Ảnh bìa cho trang các sự kiện: ảnh ngang ở khoảng giữa album (thường đẹp hơn ảnh đầu hay cuối buổi). */
+function cover_of(array $list): string
+{
+    $n = count($list);
+    for ($k = 0; $k < $n; $k++) {
+        $row = $list[(intdiv($n, 3) + $k) % $n];
+        if ($row[1] >= $row[2]) return (string) $row[0];
+    }
+    return (string) $list[intdiv($n, 3)][0];
+}
+
+/** Trang các sự kiện đọc data/events.json (công khai): thêm, sửa hoặc gỡ một sự kiện trong đó. */
+function list_index(string $code, ?array $entry): void
+{
+    $f = DATA . '/events.json';
+    $cur = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;
+    $items = is_array($cur) && isset($cur['events']) && is_array($cur['events']) ? $cur['events'] : [];
+    $items = array_values(array_filter($items, function ($e) use ($code) { return ($e['code'] ?? '') !== $code; }));
+    if ($entry) $items[] = $entry;
+    usort($items, function ($a, $b) { return [$b['date'], $b['updated']] <=> [$a['date'], $a['updated']]; });
+    wr($f, ['v' => 1, 'updated' => (int) round(microtime(true) * 1000), 'events' => $items], false);
+}
+
 /** Số ảnh chưa có bản trên Google Drive (chỉ tính khi sự kiện đã nối Drive). */
 function drive_left(array $ev, array $photos): int
 {
@@ -467,6 +495,8 @@ switch ($a) {
             wr(DATA . '/config.php', $c);
         }
         cleanup_expired();
+        // lập trang các sự kiện lần đầu cho các album đã có
+        if (!is_file(DATA . '/events.json')) foreach (events() as $ev) rebuild_album($ev, photos($ev['code']));
         $list = []; $total = 0;
         foreach (events() as $ev) {
             $pe = public_event($ev, photos($ev['code']));
@@ -556,6 +586,7 @@ switch ($a) {
         wr(DATA . '/events.php', $all);
         rrmdir(ev_dir($ev['code']));
         if (!empty($ev['slug'])) @unlink(DATA . '/s/' . $ev['slug'] . '.json');
+        list_index($ev['code'], null);
         out(['ok' => true]);
 
     case 'event':
