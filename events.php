@@ -12,7 +12,7 @@ $raw = @file_get_contents(__DIR__ . '/data/events.json');
 $doc = $raw ? json_decode($raw, true) : null;
 $list = is_array($doc) && isset($doc['events']) && is_array($doc['events']) ? $doc['events'] : [];
 $h = function ($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); };
-$date = function ($d) { return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string) $d, $m) ? "$m[3].$m[2].$m[1]" : ''; };
+$date = function ($d) { return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string) $d, $m) ? (int) $m[3] . ' tháng ' . (int) $m[2] . ', ' . $m[1] : ''; };
 $link = function ($e) use ($ROOT) { return !empty($e['slug']) ? $ROOT . rawurlencode($e['slug']) : $ROOT . 'index.html?e=' . rawurlencode($e['code']); };
 $cover = function ($e) use ($ROOT) { return !empty($e['cover']) ? $ROOT . 'data/e/' . rawurlencode($e['code']) . '/t/' . rawurlencode($e['cover']) . '.jpg' : ''; };
 $title = 'Ảnh sự kiện Đà Lạt – Tìm ảnh của bạn bằng selfie | Sense Group';
@@ -55,42 +55,36 @@ header('Cache-Control: no-cache');
 <script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Montserrat:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/events.css?v=1">
 </head>
-<body class="album dir">
-<div class="stripe"></div>
-<main id="app">
-  <header class="album-head">
-    <div class="invite">
-      <h1>Ảnh sự kiện</h1>
-      <div class="rule" aria-hidden="true"></div>
-      <p class="meta"><span>SENSE GROUP</span><span>ĐÀ LẠT</span></p>
-      <p class="hint">Gõ tên sự kiện bạn đã tham dự, mở album rồi bấm "Tìm ảnh có tôi" để lọc ảnh có mình bằng một tấm selfie.</p>
+<body class="dir">
+<div id="app">
+  <header class="hero">
+    <div class="hero-in">
+      <a class="brand" href="https://www.sensegroup.vn">Sense Group</a>
+      <h1>Ảnh của bạn ở các sự kiện Đà Lạt</h1>
+      <p class="lead">Gõ tên sự kiện bạn đã đến. Trong album, một tấm selfie là đủ để lọc ra những ảnh có bạn, tải về đúng bản gốc.</p>
     </div>
   </header>
-  <p class="dir-count"><?= count($list) ?> sự kiện</p>
-  <section class="evs" aria-label="Các sự kiện">
+  <main class="body">
+    <section class="evs" aria-label="Các sự kiện">
 <?php foreach ($list as $e): $c = $cover($e); $d = $date($e['date'] ?? ''); ?>
-    <a class="ev" href="<?= $h($link($e)) ?>">
-      <span class="ev-img"><?php if ($c): ?><img src="<?= $h($c) ?>" alt="Ảnh sự kiện <?= $h($e['name']) ?>" loading="lazy" decoding="async"><?php endif; ?></span>
-      <span class="ev-body">
+      <a class="ev" href="<?= $h($link($e)) ?>">
+        <span class="ev-img"><?php if ($c): ?><img src="<?= $h($c) ?>" alt="Ảnh sự kiện <?= $h($e['name']) ?>" loading="lazy" decoding="async"><?php endif; ?></span>
         <span class="ev-name"><?= $h($e['name']) ?></span>
-        <span class="ev-meta"><?php if ($d): ?><span><?= $d ?></span><?php endif; ?><span><?= number_format((int) $e['n'], 0, ',', '.') ?> ảnh</span></span>
-        <?php if (!empty($e['faces'])): ?><span class="ev-tag">Tìm ảnh bằng selfie</span><?php endif; ?>
-      </span>
-    </a>
+        <span class="ev-meta"><?php if ($d): ?><span><?= $h($d) ?></span><?php endif; ?><span><?= number_format((int) $e['n'], 0, ',', '.') ?> ảnh</span><?php if (!empty($e['faces'])): ?><span class="ev-face">Tìm được bằng selfie</span><?php endif; ?></span>
+      </a>
 <?php endforeach; ?>
-  </section>
-  <footer class="album-foot">
-    <div class="sign" aria-hidden="true"></div>
-    <p>Ảnh sự kiện do <a href="https://www.sensegroup.vn">Sense Group</a> thực hiện.</p>
-    <p>Không thấy sự kiện của bạn? Bạn quét mã QR tại khu vực chụp ảnh, hoặc hỏi nhân viên Sense.</p>
-    <p><a href="privacy.html">Chính sách quyền riêng tư</a></p>
+    </section>
+  </main>
+  <footer class="foot">
+    <p>Ảnh do <a href="https://www.sensegroup.vn">Sense Group</a> chụp tại sự kiện. Không thấy sự kiện của bạn? Quét mã QR ở khu vực chụp ảnh, hoặc hỏi nhân viên Sense.</p>
+    <p><a href="privacy.html">Quyền riêng tư</a></p>
   </footer>
-</main>
+</div>
 <script type="module">
-import { renderDirectory } from './assets/events.js?v=2';
+import { renderDirectory } from './assets/events.js?v=3';
 renderDirectory(document.getElementById('app'), new URL('./', location.href).href.replace(/events\.php$/, ''));
 </script>
 </body>

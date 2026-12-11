@@ -426,7 +426,7 @@ async function findMe(file) {
 (async function start() {
   if (!okCode && !okSlug) {
     // không có tên sự kiện trong đường dẫn: hiện trang các sự kiện
-    const dir = await import(`${ROOT}assets/events.js?v=2`);
+    const dir = await import(`${ROOT}assets/events.js?v=3`);
     return dir.renderDirectory(app, ROOT);
   }
   try {
@@ -439,6 +439,8 @@ async function findMe(file) {
   photos = all;
   render();
   track('open');
+  // đến từ nút "Tìm ảnh có tôi" ở trang các sự kiện: mở ngay phần tìm bằng selfie
+  if (location.hash === '#tim' && album.faces) { history.replaceState(null, '', location.pathname + location.search); openFind(); }
   setInterval(refresh, 20000);
   document.addEventListener('visibilitychange', () => !document.hidden && refresh());
 })();
