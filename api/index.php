@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const VERSION = '1.11.1';
+const VERSION = '1.12.0';
 const CAP_DEFAULT_GB = 3; // trần dung lượng cho toàn bộ ảnh sự kiện, để không lấn chỗ các website khác trên cùng hosting
 const FACE_T = 0.46; // bộ cũ 128 số: khoảng cách tối đa; kết quả còn lọc theo ảnh khớp nhất (xem case 'find')
 const ARC_T = 0.30;  // ArcFace 512 số: độ giống cosin tối thiểu để coi là cùng người
@@ -314,7 +314,9 @@ function rebuild_album(array $ev, array $photos): void
         'faces' => $st['faces'], 'share' => $st['share'], 'promo' => $st['promo'],
         'updated' => (int) round(microtime(true) * 1000), 'photos' => $list,
     ];
-    if (!empty($ev['expired'])) { $doc['expired'] = true; $doc['photos'] = []; $doc['faces'] = false; }
+    // ảnh liên kết từ Drive: khách tải toàn bộ ảnh gốc thẳng từ thư mục Drive
+    if ($st['link'] && !empty($ev['driveSrc'])) $doc['folder'] = (string) $ev['driveSrc'];
+    if (!empty($ev['expired'])) { $doc['expired'] = true; $doc['photos'] = []; $doc['faces'] = false; unset($doc['folder']); }
     wr(ev_dir($ev['code']) . '/album.json', $doc, false);
     // bản theo tên sự kiện, phục vụ đường dẫn /photo/<ten-su-kien>
     if (!empty($ev['slug'])) {
@@ -497,6 +499,7 @@ switch ($a) {
         $all = events();
         $all[$ev['code']]['driveSrc'] = $folder;
         wr(DATA . '/events.php', $all);
+        rebuild_album($all[$ev['code']], photos($ev['code'])); // nút tải toàn bộ trỏ đúng thư mục mới
         out(['ok' => true]);
 
     case 'cap': // quản trị đặt trần dung lượng ảnh sự kiện

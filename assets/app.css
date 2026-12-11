@@ -246,6 +246,8 @@ body.album .album-head .meta span { padding: 0 14px; }
 body.album .album-head .meta span + span { border-left: 1px solid var(--hair); }
 body.album .album-head .hint { margin: 16px auto 0; max-width: 34em; color: var(--muted); font-size: 14px; line-height: 1.6; }
 body.album .invite .btn { margin-top: 24px; }
+body.album .invite .head-acts { display: flex; flex-wrap: wrap; gap: 0 12px; justify-content: center; }
+body.album .mine-bar #mine-dl { margin-left: auto; }
 
 /* Nút */
 body.album .btn { border-radius: 999px; border: 1px solid var(--hair); background: var(--bg); color: var(--ink); font-weight: 500; letter-spacing: .02em; padding: 0 22px; }

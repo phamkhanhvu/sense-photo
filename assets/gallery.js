@@ -101,10 +101,10 @@ function render() {
         <div class="rule" aria-hidden="true"></div>
         <p class="meta">${date ? `<span>${date.replace(/\//g, '.')}</span>` : ''}<span id="count"></span></p>
         <p class="hint">Chạm vào ảnh để xem lớn, lưu về máy hoặc chia sẻ. Ảnh mới sẽ tự hiện lên.</p>
-        ${album.faces ? '<button class="btn primary" id="find">Tìm ảnh có tôi</button>' : ''}
+        <div class="head-acts">${album.faces ? '<button class="btn primary" id="find">Tìm ảnh có tôi</button>' : ''}<button class="btn" id="dlall">Tải toàn bộ ảnh</button></div>
       </div>
     </header>
-    <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
+    <div class="mine-bar" id="mine" hidden><span id="mine-text"></span><button class="btn small" id="mine-dl">Tải các ảnh này</button><button class="btn small" id="mine-off">Xem tất cả ảnh</button></div>
     <section class="grid" id="grid" aria-label="Ảnh sự kiện"></section>
     <div id="more"></div>
     ${album.promo !== false ? promoTop() : ''}
@@ -122,6 +122,8 @@ function render() {
   if (album.faces) document.getElementById('find').addEventListener('click', openFind);
   app.querySelectorAll('[data-app]').forEach((a) => a.addEventListener('click', () => { track('app'); flush(); }));
   document.getElementById('mine-off').addEventListener('click', () => setMine(null));
+  document.getElementById('dlall').addEventListener('click', downloadAll);
+  document.getElementById('mine-dl').addEventListener('click', () => zipPhotos(photos, document.getElementById('mine-dl'), `${album.slug || code}-anh-cua-toi.zip`));
   new IntersectionObserver((en) => en[0].isIntersecting && showMore(), { rootMargin: '600px' }).observe(document.getElementById('more'));
   paintMine();
   showMore();
@@ -309,6 +311,55 @@ function paintMine() {
   if (!bar) return;
   bar.hidden = !mine;
   if (mine) document.getElementById('mine-text').textContent = `${photos.length} ảnh có bạn`;
+}
+// ---------- tải nhiều ảnh ----------
+/** Tải toàn bộ album: ảnh liên kết thì mở thư mục Drive gốc (Drive tự nén zip, đúng chất lượng gốc); ảnh trên hosting thì gói zip ngay trên máy. */
+function downloadAll() {
+  track('save');
+  if (album.folder) {
+    window.open(`https://drive.google.com/drive/folders/${encodeURIComponent(album.folder)}`, '_blank', 'noopener');
+    return;
+  }
+  zipPhotos(all, document.getElementById('dlall'), `${album.slug || code}.zip`);
+}
+let zipMod = null;
+async function zipPhotos(list, btn, name) {
+  if (!btn || btn.dataset.busy || !list.length) return;
+  if (list.length > 400 && !confirmBig(list.length)) return;
+  zipMod = zipMod || await import(`${ROOT}assets/zip.js?v=3`);
+  const parts = [], zip = new zipMod.ZipWriter(async (u8) => { parts.push(u8); });
+  const old = btn.textContent, used = new Set();
+  btn.dataset.busy = '1';
+  let failed = 0;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    btn.textContent = `Đang gói ${i + 1}/${list.length}…`;
+    let fname = fileName(p);
+    for (let n = 2; used.has(fname.toLowerCase()); n++) fname = fname.replace(/(-\d+)?\.jpg$/i, `-${n}.jpg`);
+    used.add(fname.toLowerCase());
+    try {
+      const r = await fetch(p.gid ? `https://lh3.googleusercontent.com/d/${p.gid}=s0` : `${base}f/${p.id}.jpg`);
+      if (!r.ok) throw new Error(String(r.status));
+      await zip.add(fname, new Uint8Array(await r.arrayBuffer()), new Date(p.shot * 1000));
+    } catch (e) { failed++; }
+  }
+  await zip.finish();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+  btn.textContent = failed ? `Xong (${failed} ảnh lỗi)` : 'Đã tải xong';
+  setTimeout(() => { btn.textContent = old; delete btn.dataset.busy; }, 4000);
+}
+function confirmBig(n) {
+  const btn = document.getElementById('dlall');
+  if (btn.dataset.sure) return true;
+  btn.dataset.sure = '1';
+  btn.textContent = `${n} ảnh, file rất nặng: bấm lần nữa để tải`;
+  return false;
 }
 function setMine(ids) {
   mine = ids;
