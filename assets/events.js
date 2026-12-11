@@ -7,14 +7,14 @@ const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); re
 const num = (n) => Number(n).toLocaleString('vi-VN');
 
 export async function renderDirectory(app, ROOT) {
-  document.title = 'Ảnh sự kiện | Sense Group';
+  if (!document.querySelector('meta[name=description]')) document.title = 'Ảnh sự kiện | Sense Group';
   document.body.classList.add('dir');
   let list = [];
   try {
     const r = await fetch(`${ROOT}data/events.json`, { cache: 'no-cache' });
     if (r.ok) list = (await r.json()).events || [];
   } catch (e) { /* trang trống bên dưới */ }
-  const link = (e) => (e.slug ? `${ROOT}${encodeURIComponent(e.slug)}` : `${ROOT}?e=${encodeURIComponent(e.code)}`);
+  const link = (e) => (e.slug ? `${ROOT}${encodeURIComponent(e.slug)}` : `${ROOT}index.html?e=${encodeURIComponent(e.code)}`);
   const card = (e) => `<a class="ev" href="${link(e)}">
       <span class="ev-img">${e.cover ? `<img src="${ROOT}data/e/${e.code}/t/${e.cover}.jpg" alt="" loading="lazy" decoding="async">` : ''}</span>
       <span class="ev-body">
