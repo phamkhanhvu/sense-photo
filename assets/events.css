@@ -25,6 +25,15 @@ body.dir .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; cl
   background: linear-gradient(90deg, #118847 0 25%, #f26a21 25% 50%, #e60012 50% 75%, #0047ab 75% 100%);
 }
 .dir .hero-in { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: clamp(28px, 5vw, 44px) 22px clamp(56px, 9vw, 104px); }
+.dir .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.dir .lang {
+  display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px 0 12px; border: 0; border-radius: 999px;
+  background: #e60012; color: #fff; font: 600 14px/1 var(--text); cursor: pointer; box-shadow: 0 6px 18px rgba(230, 0, 18, .35);
+  transition: background-color .15s;
+}
+.dir .lang:hover { background: #c4000f; }
+.dir .lang:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.dir .lang svg { width: 24px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .55); flex: none; }
 .dir .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--head); font-weight: 700; font-size: 15px; letter-spacing: .01em; text-decoration: none; opacity: .92; }
 .dir .dots { display: grid; grid-template-columns: repeat(2, 7px); gap: 3px; }
 .dir .dots i { width: 7px; height: 7px; border-radius: 50%; }

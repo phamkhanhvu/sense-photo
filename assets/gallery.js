@@ -426,7 +426,7 @@ async function findMe(file) {
 (async function start() {
   if (!okCode && !okSlug) {
     // không có tên sự kiện trong đường dẫn: hiện trang các sự kiện
-    const dir = await import(`${ROOT}assets/events.js?v=3`);
+    const dir = await import(`${ROOT}assets/events.js?v=4`);
     return dir.renderDirectory(app, ROOT);
   }
   try {
